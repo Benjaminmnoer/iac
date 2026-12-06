@@ -24,7 +24,7 @@ spec:
       type: external
       external:
         # CNPG primary service of the shared cluster (postgres namespace).
-        host: shared-pg-cluster-rw.postgres.svc.cluster.local
+        host: shared-pg-cluster-rw.postgres.svc.cluster.local.
         port: "5432"
         username: harbor_user
         coreDatabase: harbor
