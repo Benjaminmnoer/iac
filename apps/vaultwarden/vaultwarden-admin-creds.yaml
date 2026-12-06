@@ -1,6 +1,6 @@
 apiVersion: v1
 stringData:
-    adminToken: dummy-value
+    adminToken: "$argon2id$v=19$m=19456,t=2,p=1$VVAydm1oYm1kS2hybTNoK2tiazU5NFljZlAxWFFURXp1bXB2Wm5hQ1BKVT0$rwNOc7ReSLFbZ4mQLc0nzXXvdsYnPzP/fdaKMfXBhA8"
 kind: Secret
 metadata:
     name: vaultwarden-admin-creds
