@@ -27,7 +27,6 @@ EXIT_CODE=0
 # Step 1: Syntax check for all playbooks
 echo ""
 echo "[1/2] Running ansible-playbook --syntax-check..."
-PLAYBOOK_FILES=$(find . -maxdepth 2 -name "*.yaml" -path "*/playbooks/*" -o -name "*.yml" -path "*/playbooks/*" | grep -v ".ansible-lint")
 
 if command -v ansible-playbook &> /dev/null; then
     for playbook in $(find . -maxdepth 1 -name "*.yaml" ! -name ".ansible-lint.yml"); do

@@ -28,7 +28,7 @@ echo "[1/3] Running tofu validate..."
 if command -v tofu &> /dev/null; then
     # Initialize without backend
     echo "Initializing (without backend)..."
-    tofu init -backend=false > /dev/null 2>&1
+    tofu init -backend=false
     
     # Validate
     if tofu validate 2>&1; then
@@ -39,7 +39,7 @@ if command -v tofu &> /dev/null; then
     fi
 elif command -v terraform &> /dev/null; then
     echo "OpenTofu not found, using Terraform..."
-    terraform init -backend=false > /dev/null 2>&1
+    terraform init -backend=false
     
     if terraform validate 2>&1; then
         echo "✅ terraform validate: PASSED"
