@@ -1,0 +1,132 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: harbor-config
+  namespace: harbor
+data:
+  harbor-config.yaml: |
+    # ============================================================================
+    # Harbor Configuration (GitOps-managed via FluxCD)
+    # ============================================================================
+    # This configuration is reconciled by the harbor-reconciler CronJob running
+    # every 15 minutes. Changes made in Git will be applied to Harbor via API.
+    # ============================================================================
+
+    # --------------------------------------------------------------------------
+    # System Settings
+    # PUT /api/v2.0/configurations - Admin only
+    # Reference: https://goharbor.io/docs/main/install-config/configure-system-settings-cli
+    # --------------------------------------------------------------------------
+    system_settings:
+      # Authentication mode: db_auth, ldap_auth, oidc_auth
+      auth_mode: "db_auth"
+
+      # Token expiration time in seconds (default: 7200 = 2 hours)
+      token_expiration: 7200
+
+      # Project creation restriction: everyone or adminonly
+      project_creation_restriction: "everyone"
+
+      # Registry update interval for vulnerability scanning (hours, default: 168 = 1 week)
+      registry_update_interval: 168
+
+      # Verify SSL certificate for outbound connections (true/false)
+      ssl_verify_cert: true
+
+      # Max upload size in MB (default: 0 = unlimited)
+      max_upload_size: "0"
+
+    # --------------------------------------------------------------------------
+    # Projects
+    # GET/POST/PUT /api/v2.0/projects
+    # Creates missing projects, updates changed properties
+    # --------------------------------------------------------------------------
+    projects:
+      # Library project - public registry for official images
+      - name: "library"
+        public: true
+        prevent_vuln: false
+        scan_on_push: true
+        vulnerability_threshold: "negligible"  # negligible, low, medium, high, critical
+
+      # Production project - private, security hardened
+      - name: "production"
+        public: false
+        prevent_vuln: true
+        scan_on_push: true
+        vulnerability_threshold: "high"
+        content_trust: true
+
+      # Development project - private, relaxed policies
+      - name: "development"
+        public: false
+        prevent_vuln: false
+        scan_on_push: true
+        vulnerability_threshold: "critical"
+
+      # Staging project - testing environment
+      - name: "staging"
+        public: false
+        prevent_vuln: true
+        scan_on_push: true
+        vulnerability_threshold: "high"
+
+    # --------------------------------------------------------------------------
+    # Robot Accounts
+    # POST /api/v2.0/projects/{project_name}/robots
+    # Creates robot accounts for CI/CD pipelines, monitoring, etc.
+    # --------------------------------------------------------------------------
+    robot_accounts:
+      # Production deployment robot - full access for CI/CD
+      - project: "production"
+        name: "ci-deploy-bot"
+        description: "CI/CD pipeline deployment robot account"
+        duration: 720  # 30 days in hours, renew before expiration
+        permissions:
+          - resource: "production"
+            access: "push,pull,delete"
+            type: "project"
+
+      # Development push robot
+      - project: "development"
+        name: "dev-build-bot"
+        description: "Developer build and push access"
+        duration: 720
+        permissions:
+          - resource: "development"
+            access: "push,pull"
+            type: "project"
+
+      # Monitoring robot - read-only across projects
+      - project: "production"
+        name: "monitoring-bot"
+        description: "Prometheus/Grafana image scanning and metrics"
+        duration: 2160  # 90 days
+        permissions:
+          - resource: "production"
+            access: "pull"
+            type: "project"
+          - resource: "staging"
+            access: "pull"
+            type: "project"
+
+    # --------------------------------------------------------------------------
+    # Webhooks
+    # POST /api/v2.0/projects/{project_name}/webhooks
+    # Notification endpoints for image push/delete events
+    # --------------------------------------------------------------------------
+    webhooks:
+      # Production build notifications to internal service
+      - project: "production"
+        name: "build-notification"
+        url: "https://webhook.internal/harbor/production"
+        events:
+          - "push"
+          - "delete"
+
+      # Staging deployment trigger
+      - project: "staging"
+        name: "deployment-trigger"
+        url: "https://ci.internal/webhook/harbor-staging"
+        events:
+          - "push"

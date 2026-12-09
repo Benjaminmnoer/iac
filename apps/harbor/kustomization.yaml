@@ -1,5 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+
+# Core Harbor resources
 resources:
   - harbor-admin-secret.yaml
   - harbor-postgres-secret.yaml
@@ -7,3 +9,18 @@ resources:
   - repository.yaml
   - release.yaml
   - httproute.yaml
+  
+# Reconciliation system resources
+  - harbor-config.yaml
+  - harbor-reconciler-rbac.yaml
+  - harbor-reconciler-cronjob.yaml
+
+# Auto-generate ConfigMap from Python script source file
+configMapGenerator:
+  - name: harbor-reconciler-script
+    files:
+      - reconcile_harbor.py=scripts/reconcile_harbor.py
+
+# Ensure consistent ConfigMap names with hashes
+generatorOptions:
+  disableNameSuffixHash: true
