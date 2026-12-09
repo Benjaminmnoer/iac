@@ -4,3 +4,4 @@ resources:
   - podinfo/
   - harbor/
   - vaultwarden/
+  - actual-budget/

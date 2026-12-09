@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: actual-budget
+  # Namespace deletion would also delete the retained PVC.
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
