@@ -1,84 +1,63 @@
-# Homelab IaC
-
-Proxmox VMs (OpenTofu) + Ansible configuration + Talos/Flux GitOps Kubernetes.
-Single-lifecycle repo: no packages, no build step, no test suite.
+# Agent Guidelines
 
 ## Scope
 
-- **Verification only.** Never run `tofu apply`/`destroy`, `ansible-playbook`, or anything needing cluster access.
-- Sandbox has no `~/.ssh/id_ed25519`, no SOPS PGP secret key, and no network path to the cluster. Expect those failures.
-- Working branch is `master`. `tofu init` rewrites `.terraform.lock.hcl` files — revert with `git checkout -- terraform/<cluster>/.terraform.lock.hcl` when you didn't intend to change provider versions.
+Infrastructure-as-code for a homelab: OpenTofu provisioning, Ansible configuration, Talos on bare metal, FluxCD based GitOps. **Verification and code changes for production only.** No apply, deploy, or destroy operations.
 
-## Environment
+---
 
-- Arch devcontainer (`.devcontainer/`): `opentofu`, `ansible`, `ansible-lint`, `sops`, `opencode`, `trivy`, `checkov` (`/opt/checkov-venv`, symlinked to `/usr/local/bin/checkov`).
-- **Missing: `kubectl`, `kustomize`, `talosctl`, `flux`, `yq`, `jq`.** Kustomize/Flux rendering cannot be validated inside the sandbox.
-- `.opencode/` is a bind mount of the host `~/.config/opencode` dir (agents, node_modules); it has its own `.gitignore` and is untracked.
-- Network is available; `tofu init` downloads providers successfully.
+## Rules
 
-## Layout
+1. **Never execute infrastructure changes** — `tofu apply/destroy`, `ansible-playbook`, `kubectl apply`, cluster commands. Sandbox lacks credentials by design.
+2. **Verify before proposing changes**:
+   - OpenTofu: `tofu init && validate`
+   - Ansible: `ansible-playbook --syntax-check`, `ansible-lint -c <config>`
+   - Kubernetes manifests: `kubectl apply --dry-run=client` (if kubectl available)
+3. **Respect the GitOps boundary** — cluster state lives in Git; Flux handles deployment. Don't assume local validation == cluster reality.
+4. **SOPS secrets are opaque here** — verify encryption markers (`ENC[AES256_GCM`, `^sops:`), never attempt decryption.
+5. **Keep changes atomic and scoped** — one concern per commit, match existing patterns.
 
-```
-ansible/playbooks/         6 playbooks: update-system, get-vm-status, start-/shutdown-proxmox-vm,
-                           enable-gpupassthrough, install-qemu-guest-agent
-ansible/playbooks/roles/   update_apt, update_pacman  (that's all)
-terraform/{azeroth,northrend,tbc,test}/   bpg/proxmox VMs, azurerm backend (acct tfstate27519)
-apps/production/           podinfo, onedev, harbor, vaultwarden (namespace + HelmRepository + HelmRelease + HTTPRoute)
-infrastructure/base/controllers/        cilium, csi-driver-smb HelmReleases
-infrastructure/production/controllers/  overlays base + adds cilium Gateway/IPPool/HTTPRoutes
-clusters/production/       Flux GitRepository (master via SSH) + 3 Kustomizations, .sops.yaml
-```
+---
 
-## Verification Commands
+## Patterns
 
-### Ansible
+### Adding a Kubernetes Resource
+- Infrastructure components are split into two folders: controllers & config
+   - controllers is meant to be the base deployment of the infrastructure components
+   - config is adding the configuration that makes the component useful for the rest of the cluster
+- Apps are usually selfcontained in a signle folder: `apps/<app>/`
+   - Common ressources: HelmRelease and HTTPRoute attached to single cluster gatewy
+- Flux syncs via Kustomizations in `cluster/` — check dependencies and `dependsOn` order
 
-```bash
-ansible-playbook --syntax-check ansible/playbooks/*.yaml
-ansible-lint --profile production -c ansible/playbooks/.ansible-lint.yml ansible/playbooks/*.yaml
-```
+### Encrypting Secrets
+- Use SOPS with GPG; config is in `cluster/.sops.yaml` and public key in `cluster/.sops.pub.asc`
+- Secrets must live under `apps/` or `infrastructure/` to be picked up by Flux decryption scope
 
-- `-c` is required: the lint config lives in `ansible/playbooks/.ansible-lint.yml`, not the repo root.
-- syntax-check passes (warns "no inventory parsed" — inventory is gitignored, so host groups `proxmox`/`autopatch`/`gpupassthrough` never resolve).
-- **`ansible-lint` currently fails: 21 fatal violations, most/all in `start-proxmox-vm.yaml` and `shutdown-proxmox-vm.yaml`** (`fqcn[action-core]` from bare `command:`/`debug:`, plus `yaml[indentation]` and `yaml[new-line-at-end-of-file]`). This is the pre-existing baseline; don't attribute it to your change, and prefer fixing those files to FQCN if you touch them.
-- Config skips: `yaml[line-length]`, `name[missing]`, `name[template]`, `no-changed-when`, `command-instead-of-shell`, `internal-error`.
-- Use YAML `true`/`false` (production profile enforces `yaml[truthy]`).
+### OpenTofu Changes
+- Only for proxmox host: `terraform/azeroth/`
+- Variables come from `.tfvars` (gitignored); don't hardcode values in code
 
-### OpenTofu
+---
 
-```bash
-tofu -chdir=terraform/<cluster> init -backend=false
-tofu -chdir=terraform/<cluster> validate
-```
+## Documentation
 
-- `tofu init` accepts **no positional directory**; `-chdir` is the only way. Keep `init` and `validate` using the same `-chdir` (a cwd mismatch yields "Module not installed").
-- `terraform/azeroth` **cannot be initialized at all**: `cluster.tf` sources `../modules/proxmox`, which does not exist (`Unreadable module directory`).
-- `northrend`, `tbc`, `test` init fine, but `validate` always fails at `private_key = file("~/.ssh/id_ed25519")` in `provider.tf` (no key in sandbox). No clean `tofu validate` is achievable here.
-- Provider pins differ per cluster: azeroth `bpg/proxmox 0.90.0`, northrend `0.86.0`, tbc/test `0.98.1`; `tbc` also has `siderolabs/talos 0.10.1` and still defines Talos machine configs in `talos-cluster.tf`.
-- Variable values come from gitignored `*.tfvars`; there is no `terraform/modules/` dir.
+State documentation belongs in `README.md`, `docs/`, or inline comments. This file describes **methodology and constraints** only.
 
-### checkov / trivy
 
-```bash
-cd terraform && checkov --config-file .checkov.yml --compact
-trivy fs --scanners vuln,secret,misconfig .
-```
+## Methodology
+After changes being made, the following verifications must be executed. If any are unsuccesful, reexamine code base, if in interactive mode ask necessary follow-up questions.
+1. Validate tofu code 
+2. Validate ansible playbooks structure and configuration
+3. Validate Kubernetes manifests for security and GitOps patterns
 
-- checkov **must run from `terraform/`** — the config's `directory:` entries are relative. It also logs `Error parsing file .../prod.tfvars`/`test.tfvars` because the `var-file` entries are gitignored; that noise is expected. `CKV_TF_1` failures are pre-existing (`?ref=0.1-rc` is a branch, not a commit hash).
-- `trivy fs` is **not clean**: ~6 vulns and ~77 Kubernetes misconfig findings at repo root (e.g. `KSV-0040` missing ResourceQuota, HTTPRoute redirect rules). Use it for deltas, not a gate.
+---
 
-### SOPS
+## Verification Skills
 
-- Only config is `clusters/production/.sops.yaml` (there is none at repo root): `creation_rules` for `^(infrastructure|apps)/(production|base)/.*secret\.yaml$`, pgp `6B021152E518C20179D5558C51DE92958775C0C2`, `encrypted_regex: ^(data|stringData)$`.
-- Encrypted files: `infrastructure/production/secrets/{smb-creds,wildcard-cert}.yaml` plus `apps/production/{harbor/harbor-admin-secret,harbor/harbor-postgres-secret,vaultwarden/postgres-secret,vaultwarden/pull-secret}.yaml`.
-- **Outliers:** `apps/production/onedev/release.yaml` and `apps/production/vaultwarden/vaultwarden-admin-creds.yaml` are also encrypted but do **not** match that `path_regex`, so `sops updatekeys`/`rotate` run from `clusters/production` silently skips them.
-- `sops decrypt` fails here (`gpg: decryption failed: No secret key`). Verify encryption by grepping for `ENC[AES256_GCM` and `^sops:`, not by decrypting.
+Automated validation skills are available in `.agents/skills/`:
 
-## Cross-cutting Gotchas
+- **terraform-validation** — OpenTofu syntax, tfsec security scanning, checkov compliance
+- **ansible-validation** — Playbook syntax checking, ansible-lint with production profile
+- **kubernetes-manifest-validation** — YAML validation, SOPS encryption verification, HelmRelease patterns, HTTPRoute checks
 
-- **Talos bootstrap Ansible does not exist on `master`.** `setup-talos-cluster.yaml`, `bootstrap-talos-baremetal.yaml`, and roles `bootstrap_talos`/`generate_talos_configs`/`apply_talos_configs`/`install_k8s_cluster`/`install_flux`/`install_cli_tools` live only on `feature/talos-deploy`. Don't reference them from `master`.
-- Flux dependency chain (separate Kustomizations in `clusters/production/`): `infrastructure-secrets` (has `decryption: provider: sops`) → `infrastructure-controllers` → `infrastructure-storage-classes` (`dependsOn` controllers) → `apps` (also `decryption: provider: sops`). Adding a resource means matching the right `path:` and, for encrypted Secrets, the right `decryption` scope.
-- Apps/infra Secrets are only decryptable in-cluster via the `sops-gpg` Secret in `flux-system`.
-- Cilium serves Gateway API: gateway `kirintor-gateway` in `kube-system`, class `cilium`, TLS from secret `wildcard.kirintor.benjaminmnoer.dk-tls` (shipped by `infrastructure-secrets`); app HTTPRoutes attach to it.
-- `update-system.yaml` reads inventory-only vars (`backup_vms`, `patch_vms`, `upgrade_strategy`, `upgrade_type`) and patches hypervisors `serial: 1`. `get-vm-status.yaml` reuses `patch_vms`. None of this is runnable without the gitignored inventory.
-- Root `test` file is a 0-byte placeholder — there is no test suite; do not invent a test command.
+Use `/skill:<name>` commands to invoke specific validations.
