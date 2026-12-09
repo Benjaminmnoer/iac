@@ -61,7 +61,7 @@ Checks for encryption markers in secret files without decryption.
 
 ```bash
 grep "ENC\[AES256_GCM" secret.yaml
-grep "^# sops:" secret.yaml
+grep "^sops:" secret.yaml
 ```
 
 **What it catches**: Unencrypted secrets, missing SOPS markers.

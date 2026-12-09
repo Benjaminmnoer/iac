@@ -58,7 +58,7 @@ if [ -n "$SECRET_FILES" ]; then
     echo "Checking encrypted secrets:"
     for file in $SECRET_FILES; do
         # Check for SOPS marker
-        if grep -q "^# sops:" "$file" 2>/dev/null; then
+        if grep -q "^sops:" "$file" 2>/dev/null; then
             # Check for encrypted values
             if grep -q "ENC\[AES256_GCM" "$file" 2>/dev/null; then
                 echo "  ✅ $file: SOPS encrypted"
