@@ -5,16 +5,17 @@ metadata:
   namespace: actual-budget
 spec:
   parentRefs:
-    - name: kirintor-gateway
-      namespace: kube-system
-      sectionName: https
+  - name: kirintor-gateway
+    sectionName: https
+    namespace: kube-system
   hostnames:
-    - budget.kirintor.benjaminmnoer.dk
+  - "budget.kirintor.benjaminmnoer.dk"
   rules:
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /
-      backendRefs:
-        - name: actual-budget
-          port: 5006
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /
+    backendRefs:
+    - name: actual-budget
+      port: 5006
+      namespace: actual-budget
