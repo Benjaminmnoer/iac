@@ -34,6 +34,10 @@ At the same time, this is also a place to try out features not commonly used in 
 - Maintain a declarative, self-healing, and idempotent system
 - Learn and implement best practices around GitOps, CI/CD, Kubernetes, and infrastructure automation
 
+### Future Work: Talos Configuration as Code
+
+A future goal is to store Talos cluster configuration in git alongside the rest of the IaC. While Talos supports machine config files declaratively, integrating them securely requires managing sensitive data like secrets and certificates with SOPS, and handling cluster upgrade workflows without manual intervention.
+
 ## Current Status
 
 > "Under active development. Do **not** trust anything."
