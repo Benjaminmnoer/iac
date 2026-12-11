@@ -1,44 +1,15 @@
 apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: actual-budget-local
-  annotations:
-    kustomize.toolkit.fluxcd.io/prune: disabled
-spec:
-  capacity:
-    storage: 10Gi
-  accessModes:
-    - ReadWriteOnce
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: local-storage
-  volumeMode: Filesystem
-  claimRef:
-    namespace: actual-budget
-    name: actual-budget-data
-  local:
-    path: /var/mnt/local-volume
-  nodeAffinity:
-    required:
-      nodeSelectorTerms:
-        - matchExpressions:
-            - key: kubernetes.io/hostname
-              operator: In
-              values:
-                - khadgar
----
-apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: actual-budget-data
+  name: actual-budget-data-local-path
   namespace: actual-budget
   annotations:
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   accessModes:
     - ReadWriteOnce
-  storageClassName: local-storage
+  storageClassName: talos-local-path
   volumeMode: Filesystem
-  volumeName: actual-budget-local
   resources:
     requests:
       storage: 10Gi
