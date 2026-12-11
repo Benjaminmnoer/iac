@@ -36,6 +36,7 @@ spec:
   storage:
     size: 100Gi
     storageClass: local-storage
+    resizeInUseVolumes: False
   managed:
     roles:
       - name: harbor_user
