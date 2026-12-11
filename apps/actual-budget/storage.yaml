@@ -6,7 +6,7 @@ metadata:
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   capacity:
-    storage: 5Gi
+    storage: 10Gi
   accessModes:
     - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain
@@ -16,7 +16,7 @@ spec:
     namespace: actual-budget
     name: actual-budget-data
   local:
-    path: /var/mnt/actual-budget
+    path: /var/mnt/local-volume
   nodeAffinity:
     required:
       nodeSelectorTerms:
@@ -41,4 +41,4 @@ spec:
   volumeName: actual-budget-local
   resources:
     requests:
-      storage: 5Gi
+      storage: 10Gi
