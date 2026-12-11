@@ -31,9 +31,12 @@ spec:
       method: password
       allowedLoginMethods:
         - password
+    podSecurityContext:
+      # Let kubelet grant the non-root server access to the provisioned directory.
+      fsGroup: 1001
     persistence:
       enabled: true
-      existingClaim: actual-budget-data
+      existingClaim: actual-budget-data-local-path
     resources:
       requests:
         cpu: 50m
