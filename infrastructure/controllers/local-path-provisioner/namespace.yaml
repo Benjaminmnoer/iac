@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: local-path-system
+  labels:
+    # The provisioner's short-lived helper Pods need hostPath access.
+    pod-security.kubernetes.io/enforce: privileged
