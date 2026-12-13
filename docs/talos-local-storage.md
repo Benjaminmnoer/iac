@@ -107,6 +107,12 @@ The provisioner runs with hardened security context:
 - **Seccomp profile**: RuntimeDefault
 - **Resource limits**: CPU/memory constrained
 
+### Volume Permissions
+
+Provisioned volumes use `0777` permissions to support multi-tenant workloads running as different UIDs. The provisioner helper runs as UID 65534, but workload pods may run as arbitrary non-root users (e.g., Budget at 1001:1001). Since hostPath volumes don't automatically adjust group ownership via fsGroup, permissive directory permissions ensure all workloads can access their provisioned storage.
+
+**Trade-off**: Relies on node-level isolation rather than restrictive directory permissions. For most homelab scenarios, this is acceptable given that each node's local volume mount point is dedicated and isolated.
+
 ## Limitations
 
 ### Node-Affinity Constraints

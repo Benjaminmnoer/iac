@@ -33,8 +33,9 @@ spec:
         paths:
           - /var/mnt/local-volume
     # Helper image for volume management
+    # BusyBox required - contains /bin/sh and mkdir needed by setup script
     helperImage:
-      repository: registry.k8s.io/sig-storage/livenessprobe
+      repository: busybox
       tag: "1.37.0"
     # Custom setup script with mount validation
     configmap:
@@ -47,7 +48,9 @@ spec:
           echo "Refusing to provision: $VOL_DIR is not under $base" >&2
           exit 1
         fi
-        mkdir -m 0770 -p "$VOL_DIR"
+        mkdir -m 0777 -p "$VOL_DIR"
+        # Ensure directory is writable by any workload (hostPath doesn't fsGroup adjust)
+        chmod 777 "$VOL_DIR"
     # Security hardening
     securityContext:
       runAsNonRoot: true
