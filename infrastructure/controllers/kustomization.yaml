@@ -4,4 +4,5 @@ resources:
   - cilium/
   - csi-driver-smb/
   - cert-manager/
+  - local-path-provisioner/
   - postgres/

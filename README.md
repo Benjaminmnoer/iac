@@ -60,6 +60,10 @@ IaC/
 └── README.md
 ```
 
+## Cluster storage
+
+See [Talos local storage](docs/talos-local-storage.md) for dynamic provisioning of local storage.
+
 ## Testing
 You can execute these tests using the following commands:
 ### Terraform/OpenTofu Tests

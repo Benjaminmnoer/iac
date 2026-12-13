@@ -1,0 +1,80 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: local-path-provisioner
+  namespace: local-path-system
+spec:
+  releaseName: local-path-provisioner
+  chart:
+    spec:
+      chart: local-path-provisioner
+      version: "0.0.*"
+      sourceRef:
+        kind: HelmRepository
+        name: local-path-provisioner
+      interval: 5m
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    remediation:
+      retries: 3
+  values:
+    # Storage class configuration
+    storageClass:
+      create: true
+      reclaimPolicy: Retain
+    # Node-specific storage paths
+    nodePathMap:
+      - node: khadgar
+        paths:
+          - /var/mnt/local-volume
+      - node: jaina
+        paths:
+          - /var/mnt/local-volume
+    # Helper image for volume management
+    # BusyBox required - contains /bin/sh and mkdir needed by setup script
+    helperImage:
+      repository: busybox
+      tag: "1.37.0"
+    # Custom setup script with mount validation
+    configmap:
+      setup: |-
+        #!/bin/sh
+        set -eu
+        base=/var/mnt/local-volume
+        # Validate that the volume path is backed by a proper filesystem root
+        if [ "${VOL_DIR%/*}" != "$base" ]; then
+          echo "Refusing to provision: $VOL_DIR is not under $base" >&2
+          exit 1
+        fi
+        mkdir -m 0777 -p "$VOL_DIR"
+        # Ensure directory is writable by any workload (hostPath doesn't fsGroup adjust)
+        chmod 777 "$VOL_DIR"
+    # Security hardening
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 65534
+      runAsGroup: 65534
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+      seccompProfile:
+        type: RuntimeDefault
+    # Resource limits for provisioner pods
+    resources:
+      requests:
+        cpu: 20m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+    # Resource limits for helper pods
+    helperPod:
+      resources:
+        requests:
+          cpu: 10m
+          memory: 8Mi
+        limits:
+          memory: 32Mi
