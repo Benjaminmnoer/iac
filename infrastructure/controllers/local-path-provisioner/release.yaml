@@ -5,6 +5,7 @@ metadata:
   namespace: local-path-system
 spec:
   releaseName: local-path-provisioner
+  interval: 5m
   chart:
     spec:
       chart: local-path-provisioner
@@ -12,7 +13,6 @@ spec:
       sourceRef:
         kind: HelmRepository
         name: local-path-provisioner
-      interval: 5m
   install:
     remediation:
       retries: 3
