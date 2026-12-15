@@ -1,9 +1,11 @@
-apiVersion: helm.toolkit.fluxcd.io/v2beta1
-kind: HelmRepository
+# gitrepository.yaml
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
 metadata:
   name: local-path-provisioner
-  namespace: local-path-system
+  namespace: flux-system
 spec:
-  type: oci
-  interval: 24h
-  url: oci://registry-1.docker.io/rancher/local-path-provisioner
+  interval: 1h
+  url: https://github.com/rancher/local-path-provisioner
+  ref:
+    tag: v0.0.38
