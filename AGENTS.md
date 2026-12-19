@@ -16,9 +16,18 @@ Infrastructure-as-code for a homelab: OpenTofu provisioning, Ansible configurati
 3. **Respect the GitOps boundary** — cluster state lives in Git; Flux handles deployment. Don't assume local validation == cluster reality.
 4. **SOPS secrets are opaque here** — verify encryption markers (`ENC[AES256_GCM`, `^sops:`), never attempt decryption.
 5. **Keep changes atomic and scoped** — one concern per commit, match existing patterns.
+6. **Ask questions** - Always make sure there is no ambiguity or room for misunderstanding. Any decision made should be clear to the prompter and preferably documented under docs/ in a fitting file. If no fitting file exists, create it. 
 
 ---
+## Development guidelines
 
+- Follow existing architectural patterns.
+- Prefer existing dependencies and abstractions.
+- Avoid unrelated refactoring.
+- Maintain backward compatibility unless explicitly required otherwise.
+- Add automated tests for changed behaviour.
+
+---
 ## Patterns
 
 ### Adding a Kubernetes Resource
@@ -61,3 +70,19 @@ Automated validation skills are available in `.agents/skills/`:
 - **kubernetes-manifest-validation** — YAML validation, SOPS encryption verification, HelmRelease patterns, HTTPRoute checks
 
 Use `/skill:<name>` commands to invoke specific validations.
+--- 
+## Git conventions
+
+- Default branch: master
+- Remote: origin
+- All application changes require a pull request.
+- Pull requests are manually reviewed and merged.
+- Never push directly to master.
+- Never force-push.
+---
+## Code review guidelines
+
+- Identify regressions and compatibility issues.
+- Identify security concerns.
+- Identify insufficient test coverage.
+- Identify unnecessary complexity.
