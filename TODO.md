@@ -60,7 +60,7 @@ Suggest structure of todo.md, prompt to agent and if any agent skills are needed
 
 #### Description
 
-The current repository holds a few verification scripts hidden behind agent skills. These verifications should be more in-grained into the development cycle and a requirement for PR to be closed.
+The current repository holds a few verification scripts hidden behind agent skills. These verifications should be more in-grained into the development cycle and a requirement for PR to be closed. Much of the current testing is done when deployments are made. Create different levels of tests
 
 #### Acceptance criteria
 
@@ -68,14 +68,74 @@ The current repository holds a few verification scripts hidden behind agent skil
 
 ---
 
-### INFR-001 - Monitoring and metrics setup
+### DEV-003 — Continuous integration
+
+- Status: NEW
+- Depends on: INFRA-001
+
+#### Description
+
+Implement relevant CI pipeline for this repo 
+
+#### Acceptance criteria
+
+- Describe the expected behaviour.
+
+---
+
+### DEV-004 — Continuous integration
+
+- Status: NEW
+- Depends on: DEV-003
+
+#### Description
+
+Static analysis of configuration should be performed on every PR. If unacceptable findings, block PR 
+
+#### Acceptance criteria
+
+- Describe the expected behaviour.
+
+---
+
+### INFRA-001 - Self hosted gitserver 
 
 - Status: NEW
 - Depends on: None
 
 #### Description
 
-Describe the desired functionality.
+Previous implementation In This repo was one dev. In the backlog readiness check, analyze and present options. When chosen, rewrite task description so it fits specific tech
+
+#### Acceptance criteria
+
+- Describe the expected behaviour.
+
+---
+
+### INFRA-002 - Monitoring and metrics setup
+
+- Status: NEW
+- Depends on: None
+
+#### Description
+
+Need metrics server and dashboarding tool. E.g. promotheus and grafana. Analyze possibilities, suggest setup and rewrite task/split into multiple as needed.
+
+#### Acceptance criteria
+
+- Describe the expected behaviour.
+
+---
+
+### INFRA-003 - Talos machine configuration in git
+
+- Status: NEW
+- Depends on: None
+
+#### Description
+
+The only part of the homelab not stored in git is the machine configuration of Talos nodes. Implement method for storing config in git while keeping secrets secret
 
 #### Acceptance criteria
 
@@ -107,6 +167,12 @@ Backup testing strategy must also be described
 
 Describe a task with intentionally incomplete requirements.
 
+#### Acceptance criteria
+
+- Describe the expected behaviour.
+
+---
+
 ### TASK-XXX — Task name
 
 - Status: NEW
@@ -136,3 +202,31 @@ Describe the desired functionality.
 - Describe the expected behaviour.
 
 ---
+
+### APP-002 — Home assistant in k8s
+
+- Status: NEW
+- Depends on: None
+
+#### Description
+
+HAOS is currently hosted in azeroth proxmox. I want to move it to the jaina Talos node, where I will put the ZigBee connector. Suggest method for migration and implement fluxcd structure in apps/homeassistant/
+
+#### Acceptance criteria
+
+- Describe the expected behaviour.
+
+---
+
+### MISC-001 — API configuration
+
+- Status: NEW
+- Depends on: None
+
+#### Description
+
+Multiple elements of the homelab (Harbor, TrueNAS, Home assistant etc) is only configurable through API and not through declarative k8s
+
+#### Acceptance criteria
+
+- Describe the expected behaviour.
