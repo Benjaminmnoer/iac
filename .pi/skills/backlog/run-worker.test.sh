@@ -105,6 +105,7 @@ expected_args=(
     --no-skills
     --no-prompt-templates
     --tools read,bash,edit,write
+    --model "ollama/qwen3.5:27b-q4_K_M"
     --append-system-prompt "$EXPECTED_PROMPT"
 )
 if [[ $# != "${#expected_args[@]}" ]]; then
