@@ -1,0 +1,85 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: loki
+  namespace: loki
+spec:
+  releaseName: loki
+  chart:
+    spec:
+      chart: loki-simple-scrape
+      version: "1.7.0"
+      sourceRef:
+        kind: HelmRepository
+        name: loki
+  interval: 50m
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    remediation:
+      retries: 3
+  values:
+    # Loki configuration
+    loki:
+      resources:
+        requests:
+          memory: "512Mi"
+          cpu: "250m"
+        limits:
+          memory: "1Gi"
+          cpu: "500m"
+      
+      persistence:
+        enabled: true
+        size: "20Gi"
+        storageClassName: local-path
+      
+      service:
+        type: ClusterIP
+        port: 3100
+      
+      auth_enabled: false
+    
+    # Promtail configuration  
+    promtail:
+      resources:
+        requests:
+          memory: "64Mi"
+          cpu: "50m"
+        limits:
+          memory: "128Mi"
+          cpu: "100m"
+      
+      config:
+        clients:
+          - url: http://loki.loki.svc.cluster.local:3100/loki/api/v1/push
+        
+        positions:
+          filename: /var/log/positions.yaml
+        
+        scrape_configs:
+          - job_name: kubernetes-pods
+            kubernetes_sd_configs:
+              - role: pod
+            relabel_configs:
+              - source_labels: [__meta_kubernetes_namespace]
+                target_label: namespace
+              - source_labels: [__meta_kubernetes_pod_name]
+                target_label: pod
+              - source_labels: [__meta_kubernetes_pod_container_name]
+                target_label: container
+      
+      serviceAccount:
+        automountServiceAccountToken: true
+    
+    # Image configurations
+    lokiImage:
+      repository: grafana/loki
+      tag: "2.9.8"
+      pullPolicy: IfNotPresent
+    
+    promtailImage:
+      repository: grafana/promtail
+      tag: "2.9.6"
+      pullPolicy: IfNotPresent
