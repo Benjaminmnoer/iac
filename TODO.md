@@ -287,12 +287,39 @@ Existing Prometheus metrics history should not be migrated. Preserve existing st
 
 ### INFRA-002b — Grafana deployment
 
-- Status: READY
+- Status: IN_REVIEW
 - Depends on: None
+- Implementation SHA: 178570a
+- PR: #18 https://github.com/Benjaminmnoer/iac/pull/18
+- Codex review comment: https://github.com/Benjaminmnoer/iac/pull/18#issuecomment-7887270803
 
 #### Description
 
 Deploy Grafana for visualization and dashboards.
+
+#### Implementation
+
+**Created Files:**
+- `infrastructure/controllers/grafana/namespace.yaml` - Namespace for Grafana
+- `infrastructure/controllers/grafana/repository.yaml` - HelmRepository for grafana charts
+- `infrastructure/controllers/grafana/release.yaml` - HelmRelease v8.0.5
+- `infrastructure/controllers/grafana/kustomization.yaml` - Kustomize manifest
+- Updated `infrastructure/controllers/kustomization.yaml` to include grafana
+
+**Configuration Highlights:**
+- Chart: grafana v8.0.5, image 11.2.0
+- Resource limits: 512Mi memory, 250m CPU
+- Storage: 5Gi local-path PVC for dashboards and plugins
+- Prometheus datasource auto-configured (points to prometheus-k8s.prometheus)
+- Loki datasource pre-configured (will be available after INFRA-002c)
+- Dashboard provisioning enabled via sidecar pattern
+- ServiceMonitor support ready for metrics scraping by Prometheus
+
+**Architecture:**
+- Deployed as infrastructure controller
+- Internal access only (ClusterIP) - HTTPRoute can be added later
+- Auto-discovers dashboards with label `grafana_dashboard` from any namespace
+- Pre-configured datasources via ConfigMap
 
 #### Acceptance criteria
 
