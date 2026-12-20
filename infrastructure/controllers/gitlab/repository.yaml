@@ -1,0 +1,10 @@
+apiVersion: source.toolkit.fluxcd.io/v1beta2
+kind: OCIRepository
+metadata:
+  name: gitlab
+  namespace: gitlab
+spec:
+  interval: 5m
+  url: oci://registry-1.docker.io/gitlab/charts
+  ref:
+    tag: 8.64.0
