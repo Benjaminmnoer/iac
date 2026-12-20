@@ -332,12 +332,39 @@ Deploy Grafana for visualization and dashboards.
 
 ### INFRA-002c — Loki deployment
 
-- Status: READY
+- Status: IN_REVIEW
 - Depends on: None
+- Implementation SHA: fb2bfbe
+- PR: #19 https://github.com/Benjaminmnoer/iac/pull/19
+- Codex review comment: https://github.com/Benjaminmnoer/iac/pull/19#issuecomment-7887331019
 
 #### Description
 
 Deploy Loki for log aggregation with Grafana integration.
+
+#### Implementation
+
+**Created Files:**
+- `infrastructure/controllers/loki/namespace.yaml` - Namespace for Loki
+- `infrastructure/controllers/loki/repository.yaml` - HelmRepository for grafana charts
+- `infrastructure/controllers/loki/release.yaml` - HelmRelease v1.7.0 (loki-simple-scrape)
+- `infrastructure/controllers/loki/kustomization.yaml` - Kustomize manifest
+- Updated `infrastructure/controllers/kustomization.yaml` to include loki
+
+**Configuration Highlights:**
+- Chart: loki-simple-scrape v1.7.0 (includes both Loki and Promtail)
+- Loki: grafana/loki 2.9.8, resources 512Mi-1Gi memory, 250m-500m CPU
+- Promtail: grafana/promtail 2.9.6, resources 64Mi-128Mi memory, 50m-100m CPU
+- Storage: 20Gi local-path PVC for Loki logs
+- Promtail collects K8s pod logs from all namespaces
+- Labels automatically added: namespace, pod, container
+- Grafana datasource pre-configured in INFRA-002b (points to loki.loki.svc)
+
+**Architecture:**
+- Deployed as infrastructure controller
+- Internal access only (ClusterIP, port 3100)
+- Promtail runs as DaemonSet collecting /var/log/containers/*.log
+- Loki ingests and stores logs with TSDB schema
 
 #### Acceptance criteria
 
