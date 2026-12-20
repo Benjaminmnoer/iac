@@ -1,0 +1,115 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: grafana
+  namespace: grafana
+spec:
+  releaseName: grafana
+  chart:
+    spec:
+      chart: grafana
+      version: 8.0.5
+      sourceRef:
+        kind: HelmRepository
+        name: grafana
+  interval: 50m
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    remediation:
+      retries: 3
+  values:
+    # Disable default admin password (will be set via secret if needed)
+    admins: []
+    
+    # Resource limits for single-node cluster
+    resources:
+      requests:
+        memory: 256Mi
+        cpu: 100m
+      limits:
+        memory: 512Mi
+        cpu: 250m
+    
+    # Storage configuration
+    persistence:
+      enabled: true
+      size: 10Gi
+      storageClassName: local-path
+    
+    # Service configuration - internal only (ClusterIP)
+    service:
+      type: ClusterIP
+      port: 3000
+    
+    # Admin password secret (should be created separately or use default)
+    adminPassword: "admin-changeme-secure"
+    
+    # Disable creation of additional users
+    sidecar:
+      dashboards:
+        enabled: true
+        searchNamespace: All
+        label: grafana_dashboard
+        folderAnnotation: grafana_folder
+        envValueRegex: ^(.+)$
+      datasources:
+        enabled: true
+        searchNamespace: All
+    
+    # Dashboard provisioning
+    dashboardProviders:
+      dashboardproviders.yaml:
+        apiVersion: 1
+        providers:
+          - name: 'default'
+            orgId: 1
+            folder: ''
+            type: file
+            disableDeletion: false
+            editable: true
+            options:
+              path: /var/lib/grafana/dashboards/default
+    
+    # Datasource provisioning - auto-configure Prometheus
+    datasources:
+      datasources.yaml:
+        apiVersion: 1
+        datasources:
+          - name: Prometheus
+            type: prometheus
+            access: proxy
+            url: http://prometheus-k8s.prometheus.svc.cluster.local:9090
+            isDefault: true
+            editable: false
+          - name: Loki
+            type: loki
+            access: proxy
+            url: http://loki.kube-system.svc.cluster.local:3100
+            editable: false
+            # Will be available after INFRA-002c
+    
+    # Image configuration
+    image:
+      registry: docker.io
+      repository: grafana/grafana
+      tag: "11.2.0"
+      pullPolicy: IfNotPresent
+    
+    # Extra environment variables
+    env:
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+      GF_SERVER_ROOT_URL: "__DOMAIN__"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    
+    # Disable login anonymous access
+    anonAuth:
+      enabled: false
+
+    admin:
+      ## Name of the secret. Can be templated.
+      existingSecret: grafana-admin-secret
+    
+    # Plugins (optional, can add more as needed)
+    plugins: []
