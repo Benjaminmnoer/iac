@@ -378,12 +378,42 @@ Deploy Loki for log aggregation with Grafana integration.
 
 ### INFRA-002d — Alerting configuration
 
-- Status: READY
+- Status: IN_REVIEW
 - Depends on: INFRA-002a, INFRA-002b
+- Implementation SHA: 0e33c2a
+- PR: #20 https://github.com/Benjaminmnoer/iac/pull/20
+- Codex review comment: https://github.com/Benjaminmnoer/iac/pull/20#issuecomment-7887452750
 
 #### Description
 
 Configure alerting with Discord webhook integration or suggest better privacy-oriented alternatives.
+
+#### Implementation
+
+**Created Files:**
+- `infrastructure/controllers/alertmanager/namespace.yaml` - Namespace for alerting
+- `infrastructure/controllers/alertmanager/repository.yaml` - HelmRepository for prometheus-community charts
+- `infrastructure/controllers/alertmanager/release.yaml` - AlertManager HelmRelease v16.1.6
+- `infrastructure/controllers/alertmanager/discord-webhook.yaml` - Discord webhook translator (Deployment + Service)
+- `infrastructure/controllers/alertmanager/kustomization.yaml` - Kustomize manifest
+- Updated `infrastructure/controllers/kustomization.yaml` to include alertmanager
+
+**Configuration Highlights:**
+- AlertManager: prometheus-community/alertmanager v16.1.6, resources 64Mi-128Mi memory
+- Discord webhook translator: ghcr.io/samber/discord-webhook-alertmanager
+- Routing configured for critical and warning severity alerts
+- Group by alertname and namespace with 30s wait, 5m interval, 4h repeat
+- Inhibit rules: warning suppressed if critical exists for same alert
+- ServiceMonitor enabled for Prometheus metrics scraping
+
+**Privacy Note:**
+- Discord webhook URL must be provided via SOPS-encrypted secret `alertmanager-discord-webhook`
+- Secret not included in PR (sensitive credential)
+- User should create secret after merge:
+  ```bash
+  sops -e --input-type yaml --output-type yaml alertmanager-discord-webhook.yaml > alertmanager-discord-webhook.sops.yaml
+  ```
+- Alternative: Consider using a self-hosted notification service for better privacy
 
 #### Acceptance criteria
 
