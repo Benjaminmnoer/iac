@@ -12,7 +12,8 @@ original requirements and user answers; the coordinator appends findings and sta
 - Target branch: master
 - Base commit: a342ec3f08222d863c5d153f33f4ff41f04f70cc
 - Evaluated against: a342ec3f08222d863c5d153f33f4ff41f04f70cc (origin/master)
-- Last evaluated: 2026-12-19T23:00:00Z
+- Last evaluated: 2026-12-19T23:30:00Z
+- User clarifications received: Yes
 
 ## Task outline
 
@@ -53,26 +54,19 @@ Suggest structure of todo.md, prompt to agent and if any agent skills are needed
 
 #### Evaluation
 
-**Architecture analysis**: The requested workflow (TODO.md as backlog coordinator + git worktrees per task + PR creation + @codex review comment) matches the current skill infrastructure in `.pi/skills/backlog/`. The `SKILL.md` already contains detailed coordination instructions, and `run-worker.sh` exists for spawning worker sessions.
+**User decision**: [B] Keep as documentation task to verify end-to-end workflow works.
 
-**Implementation findings**:
-- TODO.md structure: Already defined with Evaluation section (Status, Session, Target branch, Base commit) and Task template with ID, Title, Description, Acceptance criteria sections
-- Agent skills: Already exist in `.agents/skills/` (terraform-validation, ansible-validation, kubernetes-manifest-validation) and `.pi/skills/backlog/` (coordinator skill + worker launcher)
-- GitHub integration: Repository is connected to GitHub (Benjaminmnoer/iac), gh CLI authenticated, PR workflow ready
+**Architecture analysis**: Workflow infrastructure exists in `.pi/skills/backlog/`:
+- `SKILL.md` - coordinator instructions
+- `run-worker.sh` - worker launcher script
 
-**Constraints**: None identified. Workflow aligns with existing AGENTS.md guidelines.
-
-**Sizing**: This is a meta-task about the workflow itself. The workflow infrastructure already exists in `.pi/skills/backlog/`. The task asks to "suggest structure" - which has been implemented. Marking as READY for documentation finalization or closure as "already implemented".
-
-**Questions and blockers**: 
-- Is this task asking to implement something new, or confirm the existing implementation is adequate?
-- If confirming existing setup: what specific documentation or verification is expected?
+**Implementation plan**: Verify existing skills match described workflow, document gaps/improvements, create example usage docs, verify TODO.md structure supports workflow.
 
 ---
 
 ### DEV-002 — Local verification
 
-- Status: NEEDS_CLARIFICATION
+- Status: READY
 - Depends on: None
 
 #### Description
@@ -81,28 +75,19 @@ The current repository holds a few verification scripts hidden behind agent skil
 
 #### Acceptance criteria
 
-- Describe the expected behaviour.
+- Manually executable tests that can be invoked by any CI pipeline on PR review
+- Tests focused on implementation, not CI hooking up
 
 #### Evaluation
 
-**Architecture analysis**: Repository already has validation infrastructure:
-- `.agents/skills/` contains terraform-validation, ansible-validation, kubernetes-manifest-validation
-- `terraform/.tfsec.yml` and `terraform/.checkov.yml` exist for security scanning
-- `ansible/playbooks/.ansible-lint.yml` exists for linting
+**User decision**: Manually executable tests only, no pre-commit hooks or GitHub Actions integration yet.
 
-**Missing information**:
-1. What "different levels of tests" are expected? Unit/integration/e2e? Pre-commit hooks? GitHub Actions workflows?
-2. What specific verifications should block PR closure? Current skills exist but aren't enforced anywhere (no CI/CD pipeline)
-3. Which "agent skills" need to be exposed or integrated differently?
+**Existing infrastructure**:
+- `.agents/skills/terraform-validation` - tofu validate, tfsec, checkov
+- `.agents/skills/ansible-validation` - ansible-playbook --syntax-check, ansible-lint
+- `.agents/skills/kubernetes-manifest-validation` - YAML validation, SOPS verification
 
-**Dependencies**: Likely needs DEV-003 (CI pipeline) for enforcement, but can work independently as local scripts/hooks.
-
-**Sizing**: Unclear scope without clarification on test levels and enforcement mechanism.
-
-**Questions and blockers**:
-- What test levels are expected? (pre-commit hooks, GitHub Actions, both?)
-- Should these run automatically on PR or require manual trigger?
-- Which existing validations need to be promoted to "blocking" status?
+**Implementation plan**: Create executable test scripts that wrap existing validation tools with clear output and exit codes for CI consumption.
 
 ---
 
@@ -113,374 +98,293 @@ The current repository holds a few verification scripts hidden behind agent skil
 
 #### Description
 
-Implement relevant CI pipeline for this repo 
+Implement relevant CI pipeline for this repo
 
 #### Acceptance criteria
 
-- Describe the expected behaviour.
+- CI pipeline configured for self-hosted GitLab server
+- Integration with manually executable tests from DEV-002
 
 #### Evaluation
 
-**Missing information**:
-1. What CI system? (GitHub Actions, GitLab CI, self-hosted runner?)
-2. What jobs should run? (validation from DEV-002, security scanning, deployment triggers?)
-3. What are "relevant" CI requirements for this repository?
+**User decision**: Keep dependency on INFRA-001 (self-hosted GitLab). Will use GitLab CI after git server is deployed.
 
-**Dependencies**: Blocked on INFRA-001 per task definition, but INFRA-001 itself needs clarification. Dependency chain unclear.
-
-**Sizing**: Cannot size without understanding scope and CI platform choice.
-
-**Questions and blockers**:
-- Which CI platform should be used? (GitHub Actions seems natural given GitHub repo)
-- What specific validation jobs are needed?
-- Why does this depend on INFRA-001 (self-hosted git server)? Are we migrating from GitHub?
+**Blocked reason**: Requires INFRA-001 (GitLab CE deployment) to be completed first.
 
 ---
 
-### DEV-004 — Continuous integration
+### DEV-004 — Static analysis enforcement
 
 - Status: BLOCKED
 - Depends on: DEV-003
 
 #### Description
 
-Static analysis of configuration should be performed on every PR. If unacceptable findings, block PR 
+Static analysis of configuration should be performed on every PR. If unacceptable findings, block PR
 
 #### Acceptance criteria
 
-- Describe the expected behaviour.
+- High and Critical severity findings block PR merge
 
 #### Evaluation
 
-**Architecture analysis**: Static analysis tools already configured:
-- tfsec (`terraform/.tfsec.yml`)
-- checkov (`terraform/.checkov.yml`)
-- ansible-lint (`ansible/playbooks/.ansible-lint.yml`)
-- Skills exist in `.agents/skills/` to run these validations
+**User decision**: Block threshold = HIGH and CRITICAL severity findings only.
 
-**Missing information**:
-1. What constitutes "unacceptable findings"? (any warning vs. only errors vs. specific severity thresholds)
-2. Which static analysis tools should be used? (tfsec, checkov, ansible-lint, odoctl, kubeval, others?)
-3. Should this integrate with CODEOWNERS for required approvals?
+**Tools to integrate**:
+- tfsec (terraform security)
+- checkov (IaC compliance)
+- ansible-lint (Ansible best practices)
+- kubernetes manifest validation
 
-**Dependencies**: Blocked on DEV-003 (CI pipeline implementation). Cannot enforce PR blocking without CI system.
-
-**Sizing**: Depends on tool selection and enforcement policy from clarification.
-
-**Questions and blockers**:
-- What severity threshold blocks a PR?
-- Which tools should be mandatory?
-- Should all findings block or only specific categories (e.g., security vs. style)?
+**Blocked reason**: Requires DEV-003 (CI pipeline) to be implemented first.
 
 ---
 
-### INFRA-001 - Self hosted gitserver 
+### INFRA-001 — Self-hosted Git server
 
-- Status: NEEDS_CLARIFICATION
+- Status: READY
 - Depends on: None
 
 #### Description
 
-Previous implementation In This repo was one dev. In the backlog readiness check, analyze and present options. When chosen, rewrite task description so it fits specific tech
+Previous implementation in this repo was OneDev. Analyze and present options for self-hosted git server solution, then implement chosen technology (GitLab CE preferred but analyze alternatives).
 
 #### Acceptance criteria
 
-- Describe the expected behaviour.
+- Analysis document comparing git server options
+- GitLab CE deployed to homelab infrastructure
+- Migration path from GitHub documented
+- SSO/integration with existing services considered
 
 #### Evaluation
 
-**Architecture analysis**: Repository is currently on GitHub (`origin	git@github.com:Benjaminmnoer/iac.git`). Task mentions "previous implementation was one dev" which suggests either Gitea, GitLab, or similar self-hosted solution was considered but removed.
+**User decision**: Migrate to GitLab CE, but first analyze alternatives (OneDev comparison, Gitea/Forgejo).
 
-**Missing information**:
-1. What git server options should be analyzed? (Gitea, Forgejo, GitLab CE, Self-hosted GitHub Enterprise Server?)
-2. What are the requirements? (SSO, CI/CD, storage, backup, resource constraints?)
-3. Why migrate from GitHub? (cost, control, learning objective, feature requirements?)
-4. Should this be deployed to existing Talos cluster or new infrastructure?
-
-**Sizing**: Analysis phase is small; full implementation depends on chosen solution. May need splitting into: INFRA-001a (analysis/selection), INFRA-001b (deployment).
-
-**Questions and blockers**:
-- What are the constraints for git server selection? (memory, storage, complexity)
-- Is migration from GitHub actually desired, or should options include keeping GitHub?
-- Should this integrate with existing Harbor registry?
+**Implementation plan**:
+1. Research phase: Compare GitLab CE, Gitea/Forgejo, OneDev
+2. Create analysis document in `docs/git-server-analysis.md`
+3. Deploy GitLab CE to cluster (Helm chart)
+4. Document GitHub migration process
 
 ---
 
-### INFRA-002 - Monitoring and metrics setup
+### INFRA-002a — Prometheus deployment
 
-- Status: NEEDS_CLARIFICATION
+- Status: READY
 - Depends on: None
 
 #### Description
 
-Need metrics server and dashboarding tool. E.g. promotheus and grafana. Analyze possibilities, suggest setup and rewrite task/split into multiple as needed.
+Deploy Prometheus for metrics collection across Kubernetes cluster, Talos nodes, Proxmox host, and applications.
 
 #### Acceptance criteria
 
-- Describe the expected behaviour.
-
-#### Evaluation
-
-**Architecture analysis**: README.md "Core stack" shows Observability as "TBD". No monitoring infrastructure exists in current codebase (no Prometheus/Grafana deployments in `infrastructure/` or `apps/`).
-
-**Missing information**:
-1. What systems need monitoring? (Talos nodes, Kubernetes cluster, Proxmox host, VMs/services?)
-2. Long-term storage needs? (Prometheus + Thanos, Cortex, VictoriaMetrics?)
-3. Alerting requirements? (AlertManager integration, notification channels?)
-4. Specific dashboards needed? (node metrics, application metrics, log aggregation?)
-
-**Split recommendation**:
-- INFRA-002a: Prometheus deployment (metrics collection)
-- INFRA-002b: Grafana deployment (visualization + dashboards)
-- INFRA-002c: AlertManager setup (alerting rules and notifications)
-- Possibly separate tasks for Loki/Plumberg if log aggregation desired
-
-**Sizing**: Requires analysis phase first, then likely split into 3+ tasks. Cannot implement as single unit.
-
-**Questions and blockers**:
-- What monitoring scope? (infrastructure only, or application metrics too?)
-- Retention requirements for metrics?
-- Alerting channels needed? (email, Slack, push notifications?)
-- Should logs be aggregated too (Loki)?
+- Prometheus Helm chart deployed in infrastructure namespace
+- Node Exporter collecting metrics from all K8s nodes (Talos)
+- Proxmox node exporter configured
+- Application metrics scraping configured
+- Data retention appropriate for homelab
 
 ---
 
-### INFRA-003 - Talos machine configuration in git
+### INFRA-002b — Grafana deployment
 
-- Status: NEEDS_BREAKDOWN
+- Status: READY
 - Depends on: None
 
 #### Description
 
-The only part of the homelab not stored in git is the machine configuration of Talos nodes. Implement method for storing config in git while keeping secrets secret
+Deploy Grafana for visualization and dashboards.
 
 #### Acceptance criteria
 
-- Describe the expected behaviour.
+- Grafana Helm chart deployed
+- Prometheus data source configured
+- Dashboards for: K8s cluster, Talos nodes, Proxmox, applications
+- HTTPRoute configured for access via gateway
+
+---
+
+### INFRA-002c — Loki deployment
+
+- Status: READY
+- Depends on: None
+
+#### Description
+
+Deploy Loki for log aggregation with Grafana integration.
+
+#### Acceptance criteria
+
+- Loki and Promtail deployed via Helm
+- K8s pod logs being collected
+- Talos system logs accessible
+- Grafana Loki datasource configured
+- Log dashboards created
+
+---
+
+### INFRA-002d — Alerting configuration
+
+- Status: READY
+- Depends on: INFRA-002a, INFRA-002b
+
+#### Description
+
+Configure alerting with Discord webhook integration or suggest better privacy-oriented alternatives.
+
+#### Acceptance criteria
+
+- AlertManager deployed and integrated with Prometheus
+- Discord webhook configured for notifications
+- Basic alerting rules defined (node down, pod crashlooping, disk space)
+- Privacy considerations documented
+
+---
+
+### INFRA-003 — Talos machine configuration in git
+
+- Status: READY
+- Depends on: None
+
+#### Description
+
+Store Talos cluster machine configuration in git using Sidero Labs recommended method (talhelper). Keep secrets encrypted with SOPS.
+
+#### Acceptance criteria
+
+- talhelper configured for declarative Talos config generation
+- Machine configs stored in git under `talos/` directory
+- secrets.json encrypted with SOPS
+- Cluster configuration (cluster.yaml) stored in git
+- Documentation for bootstrap and upgrade workflows
 
 #### Evaluation
 
-**Architecture analysis**: README.md mentions this as "Future Work: Talos Configuration as Code". Talos uses `talosctl generate config` to produce machine configurations. Secrets (secrets.json) must be encrypted. SOPS is already configured in `cluster/.sops.yaml`.
+**User decision**: Use Sidero Labs built-in method (talhelper is the recommended tool for declarative Talos config).
 
-**Missing information**:
-1. Current Talos setup method? (bootstrapped manually, talhelper, or other?)
-2. Node count and topology? (current README mentions "jaina" as single Talos node)
-3. Upgrade strategy requirements? (manual vs automated via Flux)
-
-**Split recommendation**:
-- INFRA-003a: Implement talhelper for declarative Talos configuration generation
-- INFRA-003b: Integrate SOPS encryption for secrets.json and certificates
-- INFRA-003c: Bootstrap/upgrade workflow documentation
-- INFRA-003d: Flux integration for config-driven upgrades (optional)
-
-**Dependencies**: None, but benefits from existing SOPS setup in `cluster/.sops.yaml`.
-
-**Sizing**: Should be split into 3-4 tasks. talhelper is the standard tool; SOPS integration already partially exists.
-
-**Questions and blockers**:
-- Should I confirm use of `talhelper` (declarative Talos config via Helm/Kustomize)?
-- How many Talos nodes exist currently?
-- Are there existing machine configs that need to be imported, or is this greenfield?
+**Implementation plan**: 
+1. Install talhelper CLI
+2. Configure cluster.yaml with current jaina node specs
+3. Generate machine configs with SOPS encryption for secrets
+4. Document deployment and upgrade process
 
 ---
 
 ### BCK-001 — Backup solution for Postgres
 
-- Status: NEEDS_CLARIFICATION
+- Status: READY
 - Depends on: None
 
 #### Description
 
-CNPG must create regular backups to Truenas. 
-Backup testing strategy must also be described
+CNPG must create regular backups to TrueNAS. Three databases need backup: harbor, onedev, vaultwarden (defined in `infrastructure/config/postgres/databases.yaml`). Suggest and implement best protocol for TrueNAS integration. Backup testing strategy must also be described.
 
 #### Acceptance criteria
 
-- Backup/restore procedures verified functional
+- Backup configuration implemented with recommended TrueNAS protocol
+- Automated backups running per CNPG backup schedules
+- Restore procedures documented and verified functional
+- Backup retention policy defined
 
 #### Evaluation
 
-**Architecture analysis**: CNPG (CloudNativePG) is mentioned but no deployment exists in `infrastructure/` or `apps/`. TrueNAS VM exists in `terraform/azeroth/truenas.tf`. Harbor uses Postgres (`apps/harbor/harbor-postgres-secret.yaml`). Vaultwarden also has Postgres (`apps/vaultwarden/postgres-secret.yaml`).
+**TrueNAS protocol recommendations**:
+- **Option 1 (Recommended)**: S3-compatible storage via MinIO on TrueNAS - CNPG has native S3 support
+- **Option 2**: NFS share with `wal-g` tool for backups
+- **Option 3**: Direct CIFS/SMB (less ideal, performance concerns)
 
-**Missing information**:
-1. Which Postgres instances need backing up? (Harbor, Vaultwarden, separate CNPG clusters?)
-2. Is CNPG deployed yet or needs deployment first?
-3. TrueNAS integration method? (NFS, S3-compatible minio on TrueNAS, direct CIFS?)
-4. Backup frequency and retention requirements?
-5. What is "verified functional"? (manual restore test, automated testing, documented procedure?)
-
-**Dependencies**: May need CNPG deployment task first if not yet deployed.
-
-**Sizing**: Unclear without knowing current Postgres/CNPG state. Could be split into: CNPG setup (if needed), backup configuration, restore testing documentation.
-
-**Questions and blockers**:
-- Is CloudNativePG already deployed? If not, is that scope of this task?
-- Which databases specifically need backup?
-- What TrueNAS share/protocol should be used?
-- What constitutes "verified functional" - manual test or automated?
+**Databases to backup**: harbor, onedev, vaultwarden (all in shared-pg-cluster)
 
 ---
 
-### BCK-002 — Backup persistent volumes
+### APP-001 — Implement media stack
 
-- Status: NEEDS_CLARIFICATION
+- Status: READY
 - Depends on: None
 
 #### Description
 
-Describe a task with intentionally incomplete requirements.
+Implement the arr stack and relevant downloaders by following the guide from https://trash-guides.info/. The entire stack should be contained in a namespace called `media`. Download target is on TrueNAS. Suggest best protocol for this.
 
 #### Acceptance criteria
 
-- Describe the expected behaviour.
+- Arr stack deployed (Sonarr, Radarr, Lidarr, Readarr as applicable)
+- Download client deployed (qBittorrent or similar)
+- All services in `media` namespace
+- TrueNAS storage mounted with recommended protocol
+- HTTPRoute configured for web access
+- Follow trash-guides.info best practices
 
 #### Evaluation
 
-**Architecture analysis**: Task explicitly states "intentionally incomplete requirements". This appears to be either a test entry or placeholder that needs replacement.
+**TrueNAS storage protocol recommendation**: NFS (best performance for media serving, well-supported by arr apps in containers)
 
-**Missing information**:
-1. What persistent volumes need backup? (Which applications use PVCs?)
-2. Backup solution? (Velero, restic-integration, k8up, other?)
-3. Destination? (TrueNAS, external storage?)
-4. Retention policy?
-
-**Sizing**: Cannot size with intentional gaps in requirements.
-
-**Questions and blockers**:
-- Is this entry meant to be deleted/replaced with actual requirements?
-- If keeping: what specific volumes/applications need backup?
-- Which backup tool should be used?
-
----
-
-### TASK-XXX — Task name
-
-- Status: NEEDS_CLARIFICATION
-- Depends on: None
-
-#### Description
-
-Describe the desired functionality.
-
-#### Acceptance criteria
-
-- Describe the expected behaviour.
-
-#### Evaluation
-
-**Finding**: This is a template/placeholder entry from TODO.md outline, not a real task. Should be removed from active backlog or replaced with actual requirements.
-
-**Recommendation**: Delete this entry or provide actual task content.
-
----
-
-### APP-001 — Implement arr stack
-
-- Status: NEEDS_CLARIFICATION
-- Depends on: None
-
-#### Description
-
-Describe the desired functionality.
-
-#### Acceptance criteria
-
-- Describe the expected behaviour.
-
-#### Evaluation
-
-**Finding**: Empty template entry with no actual requirements. "arr stack" typically refers to Sonarr, Radarr, Lidarr, Readarr (media download automation), but no details provided.
-
-**Missing information**:
-1. Which arr apps specifically? (Sonarr, Radarr, etc.)
-2. Storage integration? (TrueNAS SMB/NFS mount?)
-3. Download client integration? (qBittorrent, Deluge?)
-4. Proxy/gateway setup? (via Cilium Gateway like other apps?)
-
-**Sizing**: Cannot size without requirements. Would likely need separate tasks per application or single task with Helm chart configuration.
-
-**Questions and blockers**:
-- Which arr applications are needed?
-- What storage backend should they use?
-- Download client preferences?
-- User interface access method? (HTTPRoute like other apps?)
+**Implementation plan**: 
+1. Create media namespace
+2. Configure TrueNAS NFS share
+3. Deploy storage class/PVC for media data
+4. Deploy arr stack per trash-guides.info
+5. Configure HTTPRoutes
 
 ---
 
 ### APP-002 — Home assistant in k8s
 
-- Status: NEEDS_CLARIFICATION
+- Status: READY
 - Depends on: None
 
 #### Description
 
-HAOS is currently hosted in azeroth proxmox. I want to move it to the jaina Talos node, where I will put the ZigBee connector. Suggest method for migration and implement fluxcd structure in apps/homeassistant/
+HAOS is currently hosted in azeroth proxmox. Move to jaina Talos node with ZigBee connector (Sonoff Gateway ZigBee 3.0 USB). Suggest migration method and implement FluxCD structure in `apps/homeassistant/`. Migrate existing data from Proxmox VM.
 
 #### Acceptance criteria
 
-- Describe the expected behaviour.
+- Home Assistant Container deployed in K8s (not HAOS)
+- Sonoff ZigBee USB device passthrough configured
+- Existing configuration migrated from Proxmox VM
+- HTTPRoute configured for access
+- Persistent storage for configurations and media
 
 #### Evaluation
 
-**Architecture analysis**: 
-- Current: Home Assistant OS running as VM on Proxmox (azeroth) per README
-- Target: Kubernetes deployment on Talos node (jaina) with ZigBee hardware passthrough
-- Pattern: Should follow existing `apps/` structure (HelmRelease + HTTPRoute + namespace + kustomization)
-
-**Missing information**:
-1. Which HA deployment method? (Home Assistant Container, not HAOS since that's full OS)
-2. ZigBee connector model? (affects device passthrough configuration)
-3. Persistent data migration plan from current VM?
-4. Network requirements? (host network, specific ports?)
-
 **Migration considerations**:
-- Home Assistant Container (Docker-based) can run in K8s but loses add-on ecosystem
-- ZigBee requires USB device passthrough to pod (needs privileged container or device plugin)
-- Existing data (`configuration.yaml`, addons data) needs migration from VM to PVC
+- HA Container loses add-on ecosystem - need alternatives for Z-wave JS, Samba share, etc.
+- ZigBee USB passthrough requires privileged pod or device plugin
+- Data migration: export config from VM, import to PVC in K8s
 
-**Sizing**: Moderate complexity due to hardware passthrough and data migration. Single task appropriate if requirements clarified.
-
-**Questions and blockers**:
-- Confirm: Home Assistant Container deployment in K8s (not HAOS)?
-- What ZigBee USB device? (for device path in container)
-- Should I research and propose specific migration method, or wait for user preference?
-- Any existing add-ons that need to be replaced with K8s-native alternatives?
+**Implementation plan**:
+1. Create apps/homeassistant/ FluxCD structure
+2. Configure USB device passthrough for Sonoff ZigBee (/dev/ttyUSB*)
+3. Migrate existing configuration.yaml and addons data
+4. Deploy via Helm or plain deployment with configmaps
 
 ---
 
-### MISC-001 — API configuration
+### MISC-001 — API configuration automation
 
-- Status: NEEDS_CLARIFICATION
+- Status: READY
 - Depends on: None
 
 #### Description
 
-Multiple elements of the homelab (Harbor, TrueNAS, Home assistant etc) is only configurable through API and not through declarative k8s
+Multiple elements of the homelab (Harbor, TrueNAS, Home Assistant, etc.) are only configurable through API and not through declarative K8s resources. Investigate a shared method to run these configurations after services are provisioned. Ansible is already being used and might be the obvious solution for these API calls.
 
 #### Acceptance criteria
 
-- Describe the expected behaviour.
+- Shared automation method documented
+- Ansible playbooks created for: Harbor projects/quota, TrueNAS datasets/shares, Home Assistant API config
+- Integration point with FluxCD defined (Helm hooks? External tool?)
+- Credential storage via SOPS secrets
 
 #### Evaluation
 
-**Finding**: Vague description without specific requirements. "API configuration" could mean:
-1. External Secrets Operator to sync API-driven configs into K8s secrets
-2. Custom controllers/webhooks for reconciliation
-3. Ansible playbooks triggered by Flux
-4. CronJobs that call APIs periodically
-5. Documentation of manual API procedures
+**Recommended approach**: Ansible playbooks triggered via:
+1. Helm hooks (post-install/upgrade) for simple configs
+2. Flux Kustomize generators for complex scenarios
+3. Manual execution for one-time setups
 
-**Architecture analysis**: Some declarative configs exist (Harbor, Vaultwarden use HelmRelease). Non-declarative needs likely include: TrueNAS dataset creation, Harbor project/quota management, dynamic DNS updates, etc.
-
-**Missing information**:
-1. Which specific services need API-driven configuration?
-2. What configurations need to be managed? (datasets, users, quotas, firewall rules?)
-3. Preferred solution pattern? (External Secrets, Ansible, custom controllers, manual docs?)
-4. Authentication/credential storage method for API calls?
-
-**Sizing**: Cannot size without scope. May need splitting by service or by implementation pattern.
-
-**Questions and blockers**:
-- Which specific services and configurations are in scope?
-- What's the preferred approach? (External Secrets Operator, Ansible automation, Flux Kustomize generators?)
-- Should this create reusable patterns for multiple services?
+**Services needing API config**:
+- Harbor: project creation, quota management, robot accounts
+- TrueNAS: dataset creation, NFS/SMB share configuration
+- Home Assistant: add-on alternatives, API token setup
