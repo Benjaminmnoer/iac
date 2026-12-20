@@ -1,0 +1,102 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: prometheus
+  namespace: prometheus
+spec:
+  releaseName: prometheus
+  chart:
+    spec:
+      chart: kube-prometheus-stack
+      version: 67.0.0
+      sourceRef:
+        kind: HelmRepository
+        name: prometheus
+  interval: 50m
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    remediation:
+      retries: 3
+  values:
+    # Disable default components we'll add separately
+    kubeStateMetrics:
+      enabled: true
+    prometheusOperator:
+      enabled: true
+    prometheusAdapter:
+      enabled: false
+    grafana:
+      enabled: false  # Will be deployed separately (INFRA-002b)
+    alertmanager:
+      enabled: false  # Will be configured with custom alerting (INFRA-002d)
+    
+    prometheus:
+      prometheusSpec:
+        # Retention settings
+        retention: 15d
+        retentionSize: 5GB
+        
+        # Resource limits for single-node cluster
+        resources:
+          requests:
+            memory: 512Mi
+            cpu: 250m
+          limits:
+            memory: 1Gi
+            cpu: 500m
+        
+        # Storage configuration
+        storageSpec:
+          volumeClaimTemplate:
+            spec:
+              accessModes: ["ReadWriteOnce"]
+              storageClassName: local-path
+              resources:
+                requests:
+                  storage: 10Gi
+        
+        # Service discovery for cluster components
+        serviceMonitorSelectorNilUsesHelmValues: false
+        podMonitorSelectorNilUsesHelmValues: false
+        
+        # Scrape configurations
+        additionalScrapeConfigs:
+          # Scrape Talos control plane (if accessible)
+          - job_name: 'talos-controlplane'
+            kubernetes_sd_configs:
+              - role: endpoints
+            relabel_configs:
+              - source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_service_name, __meta_kubernetes_endpoint_port_name]
+                action: keep
+                regex: kube-system;etcd;client
+        
+        # TLS settings
+        tlsEnabled: false  # Internal cluster traffic only
+        
+      # Pod configuration
+      podMonitorSelector: {}
+      serviceMonitorSelector: {}
+    
+    # Image pull policy
+    image:
+      registry: quay.io
+      repository: prometheus/prometheus
+      tag: "v2.51.0"
+      pullPolicy: IfNotPresent
+    
+    # Prometheus server configuration
+    serverFiles:
+      alerting_rules.yml: |
+        groups:
+          - name: prometheus-alerts
+            rules:
+              - alert: PrometheusDown
+                expr: up{job="prometheus-k8s"} == 0
+                for: 5m
+                labels:
+                  severity: critical
+                annotations:
+                  summary: "Prometheus instance {{ $labels.instance }} is down"
+                  description: "Prometheus has been down for more than 5 minutes."
