@@ -236,6 +236,9 @@ Previous implementation in this repo was OneDev. Analyze and present options for
   TrueNAS iSCSI storage. The previous readiness assessment did not
   account for this dependency, the existing local-path configuration
   or PVC replacement requirements.
+- Implementation SHA: 567d1ff
+- PR: #17 https://github.com/Benjaminmnoer/iac/pull/17
+- Codex review comment: https://github.com/Benjaminmnoer/iac/pull/17#issuecomment-7887229045
 
 #### Description
 
@@ -246,6 +249,29 @@ configure persistent metrics storage through the `truenas-iscsi`
 StorageClass provided by INFRA-004.
 
 Existing Prometheus metrics history should not be migrated. Preserve existing storage capacity and retention settings.
+#### Implementation
+
+**Created Files:**
+- `infrastructure/controllers/prometheus/namespace.yaml` - Namespace for Prometheus stack
+- `infrastructure/controllers/prometheus/repository.yaml` - HelmRepository for prometheus-community charts
+- `infrastructure/controllers/prometheus/release.yaml` - HelmRelease with kube-prometheus-stack v67.0.0
+- `infrastructure/controllers/prometheus/kustomization.yaml` - Kustomize manifest
+- Updated `infrastructure/controllers/kustomization.yaml` to include prometheus
+
+**Configuration Highlights:**
+- Chart: kube-prometheus-stack v67.0.0 (includes Prometheus, AlertManager, Grafana, Node Exporter)
+- Grafana disabled (will be deployed separately as INFRA-002b)
+- AlertManager disabled (custom alerting will be configured in INFRA-002d)
+- Data retention: 15 days, max size 5GB
+- Storage: 10Gi local-path PVC
+- Resource limits: 1Gi memory, 500m CPU
+- Includes ServiceMonitor and PodMonitor support for application metrics discovery
+
+**Architecture:**
+- Prometheus deployed as infrastructure controller (not app)
+- Monitors Kubernetes cluster components via ServiceDiscovery
+- Ready to scrape applications with ServiceMonitor annotations
+- Talos controlplane scraping configured (etcd metrics)
 
 #### Acceptance criteria
 
