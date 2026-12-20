@@ -1,0 +1,129 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: gitlab
+  namespace: gitlab
+spec:
+  releaseName: gitlab
+  chartRef:
+    kind: OCIRepository
+    name: gitlab
+  interval: 50m
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    remediation:
+      retries: 3
+  values:
+    # Global configuration
+    global:
+      # Storage class - using local-path for now, can switch to csi-driver-smb later
+      storageClass: "local-path"
+      
+      # HTTP/TLS configuration
+      http:
+        tls:
+          enabled: true
+          auto:
+            enabled: true  # Let cert-manager handle certificates
+            email: ""  # Will be set via external secret if needed
+      
+      # External URLs - to be configured after deployment
+      internalUrl: "http://gitlab-web.gitlab.svc.cluster.local:80"
+      externalUrl: "http://gitlab.jaina.internal"  # Change to domain after DNS setup
+      
+      # Kubernetes-specific settings
+      kubernetesServiceHost: "gitlab.127.0.0.1.nip.io"
+    
+    # Application configuration
+    gitlab:
+      # Initial root password - CHANGE AFTER FIRST LOGIN
+      initialRootPassword: "changeme-after-first-login"  # Temporary, will be encrypted via SOPS
+      
+      # Environment variables
+      env:
+        GITLAB_SECRETS_DB_KEY_BASE: "changeme-to-random-base64-string"
+        GITLAB_SECRETS_SECRET_TOKEN_BASE: "changeme-to-random-base64-string"
+        
+      # Backup configuration
+      backups:
+        objectStore:
+          enabled: false  # Will enable with S3/MinIO integration (BCK-001)
+    
+    # Redis configuration
+    redis:
+      master:
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "100m"
+          limits:
+            memory: "1Gi"
+            cpu: "250m"
+        persistence:
+          size: "5Gi"
+    
+    # PostgreSQL configuration
+    postgresql:
+      primary:
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "1"
+        persistence:
+          size: "30Gi"
+    
+    # GitLab Pages - disabled for now (not needed)
+    pages:
+      enabled: false
+    
+    # Prometheus metrics enabled for monitoring
+    prometheus:
+      monitors:
+        enabled: true
+        
+    # Runner configuration - separate deployment in follow-up
+    runner:
+      enabled: false
+      
+    # Resource limits for main application
+    gitlab-shell:
+      resources:
+        requests:
+          memory: "128Mi"
+          cpu: "50m"
+        limits:
+          memory: "256Mi"
+          cpu: "100m"
+    
+    sidekiq:
+      resources:
+        requests:
+          memory: "512Mi"
+          cpu: "250m"
+        limits:
+          memory: "1Gi"
+          cpu: "500m"
+    
+    gitlab-www:
+      replicas: 1
+      resources:
+        requests:
+          memory: "512Mi"
+          cpu: "250m"
+        limits:
+          memory: "1Gi"
+          cpu: "500m"
+    
+    nginx:
+      resources:
+        requests:
+          memory: "64Mi"
+          cpu: "50m"
+        limits:
+          memory: "128Mi"
+          cpu: "100m"
