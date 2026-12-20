@@ -36,11 +36,11 @@ Describe the desired functionality.
 
 ### DEV-001 — Implement a new workflow for development
 
-- Status: IN_REVIEW
+- Status: DONE
 - Depends on: None
-- Implementation SHA: e113555
-- PR: #14 https://github.com/Benjaminmnoer/iac/pull/14
-- Codex review comment: https://github.com/Benjaminmnoer/iac/pull/14#issuecomment-7886728732
+- Implementation SHA: e113555 (merged as 4f7a693)
+- PR: #14 https://github.com/Benjaminmnoer/iac/pull/14 (MERGED)
+- Merged: 2026-12-20T12:38:21Z
 
 #### Description
 
