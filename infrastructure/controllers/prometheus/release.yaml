@@ -85,18 +85,3 @@ spec:
       repository: prometheus/prometheus
       tag: "v2.51.0"
       pullPolicy: IfNotPresent
-    
-    # Prometheus server configuration
-    serverFiles:
-      alerting_rules.yml: |
-        groups:
-          - name: prometheus-alerts
-            rules:
-              - alert: PrometheusDown
-                expr: up{job="prometheus-k8s"} == 0
-                for: 5m
-                labels:
-                  severity: critical
-                annotations:
-                  summary: "Prometheus instance {{ $labels.instance }} is down"
-                  description: "Prometheus has been down for more than 5 minutes."
