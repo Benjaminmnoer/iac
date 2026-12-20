@@ -36,10 +36,11 @@ Describe the desired functionality.
 
 ### DEV-001 — Implement a new workflow for development
 
-- Status: PUBLISH_PENDING
+- Status: IN_REVIEW
 - Depends on: None
-- Implementation SHA: TBD
-- PR: TBD
+- Implementation SHA: e113555
+- PR: #14 https://github.com/Benjaminmnoer/iac/pull/14
+- Codex review comment: https://github.com/Benjaminmnoer/iac/pull/14#issuecomment-7886728732
 
 #### Description
 
