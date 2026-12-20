@@ -202,12 +202,38 @@ Static analysis of configuration should be performed on every PR. If unacceptabl
 
 ### INFRA-001 — Self-hosted Git server
 
-- Status: READY
+- Status: IN_REVIEW
 - Depends on: None
+- Implementation SHA: 319894f
+- PR: #21 https://github.com/Benjaminmnoer/iac/pull/21
+- Codex review comment: https://github.com/Benjaminmnoer/iac/pull/21#issuecomment-7894170235
 
 #### Description
 
 Previous implementation in this repo was OneDev. Analyze and present options for self-hosted git server solution, then implement chosen technology (GitLab CE preferred but analyze alternatives).
+
+#### Implementation
+
+**Analysis Document:**
+- Created `docs/git-server-analysis.md` comparing GitLab CE, Gitea/Forgejo, OneDev
+- Recommendation: GitLab CE (mature CI/CD, official Helm chart, active ecosystem)
+- Resource requirements documented (8GB RAM recommended, 50GB storage)
+
+**GitLab CE Deployment:**
+- Created `infrastructure/controllers/gitlab/` directory:
+  - `namespace.yaml` - Namespace for GitLab components
+  - `repository.yaml` - OCIRepository for gitlab/charts v8.64.0
+  - `release.yaml` - HelmRelease with minimal configuration
+  - `kustomization.yaml` - Kustomize manifest
+- Updated `infrastructure/controllers/kustomization.yaml` to include gitlab/
+
+**Configuration Highlights:**
+- Chart: gitlab/charts v8.64.0 (latest stable)
+- Storage: local-path provisioner (5Gi Redis, 30Gi PostgreSQL)
+- TLS: cert-manager auto-certification enabled
+- Metrics: Prometheus monitors enabled for Grafana integration
+- Runner: Disabled (separate deployment in follow-up task)
+- **Important:** `initialRootPassword`, `GITLAB_SECRETS_*` need to be encrypted via SOPS before production use
 
 #### Acceptance criteria
 
