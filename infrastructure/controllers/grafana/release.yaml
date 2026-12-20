@@ -33,9 +33,9 @@ spec:
         cpu: 250m
     
     # Storage configuration
-    persistentVolume:
+    persistence:
       enabled: true
-      size: 5Gi
+      size: 10Gi
       storageClassName: local-path
     
     # Service configuration - internal only (ClusterIP)
@@ -106,10 +106,10 @@ spec:
     # Disable login anonymous access
     anonAuth:
       enabled: false
-    
-    # Alerting configuration (basic setup)
-    alerting:
-      enable: true
+
+    admin:
+      ## Name of the secret. Can be templated.
+      existingSecret: grafana-admin-secret
     
     # Plugins (optional, can add more as needed)
     plugins: []
