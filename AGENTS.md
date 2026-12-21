@@ -2,30 +2,18 @@
 
 ## Scope
 
-Infrastructure-as-code for a homelab: OpenTofu provisioning, Ansible configuration, Talos on bare metal, FluxCD based GitOps. **Verification and code changes for production only.** No apply, deploy, or destroy operations.
-
----
-
-## Rules
-
-1. **Never execute infrastructure changes** — `tofu apply/destroy`, `ansible-playbook`, `kubectl apply`, cluster commands. Sandbox lacks credentials by design.
-2. **Verify before proposing changes**:
-   - OpenTofu: `tofu init && validate`
-   - Ansible: `ansible-playbook --syntax-check`, `ansible-lint -c <config>`
-   - Kubernetes manifests: `kubectl apply --dry-run=client` (if kubectl available)
-3. **Respect the GitOps boundary** — cluster state lives in Git; Flux handles deployment. Don't assume local validation == cluster reality.
-4. **SOPS secrets are opaque here** — verify encryption markers (`ENC[AES256_GCM`, `^sops:`), never attempt decryption.
-5. **Keep changes atomic and scoped** — one concern per commit, match existing patterns.
-6. **Ask questions** - Always make sure there is no ambiguity or room for misunderstanding. Any decision made should be clear to the prompter and preferably documented under docs/ in a fitting file. If no fitting file exists, create it. 
+Infrastructure-as-code for a homelab: OpenTofu provisioning, Ansible configuration, Talos on bare metal, FluxCD based GitOps. 
 
 ---
 ## Development guidelines
 
-- Follow existing architectural patterns.
-- Prefer existing dependencies and abstractions.
-- Avoid unrelated refactoring.
-- Maintain backward compatibility unless explicitly required otherwise.
-- Add automated tests for changed behaviour.
+- **Explore first** - Understand the codebase and architecture before suggesting edits.
+- **Plan before implementation** - For complex tasks, approve plan before starting.
+- **Follow existing patterns** - See Patterns section for repository structure conventions.
+- **Prefer existing dependencies** - Always ask user for confirmation if new dependencies are added.
+- **Maintain backward compatibility** - Where feasible, allow zero-downtime transitions; at minimum assume data is important unless otherwise instructed.
+- **Ask questions vs infer**: Request user decisions for product requirements; infer technical implementation details when reasonable.
+- **Test Driven Development** - Add automated tests for changed behaviour.
 
 ---
 ## Patterns
@@ -41,6 +29,7 @@ Infrastructure-as-code for a homelab: OpenTofu provisioning, Ansible configurati
 ### Encrypting Secrets
 - Use SOPS with GPG; config is in `cluster/.sops.yaml` and public key in `cluster/.sops.pub.asc`
 - Secrets must live under `apps/` or `infrastructure/` to be picked up by Flux decryption scope
+- Files can be encrypted with `sops --encrypt --in-place`, from the "cluster/" folder.
 
 ### OpenTofu Changes
 - Only for proxmox host: `terraform/azeroth/`
@@ -54,22 +43,15 @@ State documentation belongs in `README.md`, `docs/`, or inline comments. This fi
 
 
 ## Methodology
-After changes being made, the following verifications must be executed. If any are unsuccesful, reexamine code base, if in interactive mode ask necessary follow-up questions.
-1. Validate tofu code 
-2. Validate ansible playbooks structure and configuration
-3. Validate Kubernetes manifests for security and GitOps patterns
 
----
+After changes are made, the following verifications must be executed. If any are unsuccessful, reexamine the codebase; if in interactive mode, ask necessary follow-up questions:
 
-## Verification Skills
+1. **Validate OpenTofu**: Syntax, security scanning, and compliance checks
+2. **Validate Ansible**: Playbook syntax and linting with production profile
+3. **Validate Kubernetes manifests**: YAML validation, SOPS encryption verification, GitOps patterns
 
-Automated validation skills are available in `.agents/skills/`:
+**Note**: Validation tools are available in `.agents/skills/`. Agents should discover appropriate methods based on context and file types.
 
-- **terraform-validation** — OpenTofu syntax, tfsec security scanning, checkov compliance
-- **ansible-validation** — Playbook syntax checking, ansible-lint with production profile
-- **kubernetes-manifest-validation** — YAML validation, SOPS encryption verification, HelmRelease patterns, HTTPRoute checks
-
-Use `/skill:<name>` commands to invoke specific validations.
 --- 
 ## Git conventions
 
@@ -79,6 +61,15 @@ Use `/skill:<name>` commands to invoke specific validations.
 - Pull requests are manually reviewed and merged.
 - Never push directly to master.
 - Never force-push.
+---
+## Domain Model
+
+For domain terminology and concept definitions, consult `GLOSSARY.md`. Use canonical terms consistently:
+- **BacklogDocument** (TODO.md) — Task queue with lifecycle states
+- **ReadyTask** — Tasks with status READY in committed BacklogDocument
+- **FrozenBase** — Base commit for task branches
+- See `GLOSSARY.md` for complete terminology.
+
 ---
 ## Code review guidelines
 

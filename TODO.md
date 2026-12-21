@@ -1,19 +1,7 @@
 # Development backlog
 
 Add tasks under **Tasks** using a unique `### ID — Title` heading and a description.
-The outline and `TASK-XXX` placeholders are examples, not runnable tasks. See the
-[backlog workflow](README.md#development-backlog) for all fields and usage. Keep
-original requirements and user answers; the coordinator appends findings and state.
-
-## Evaluation
-
-- Status: COMPLETE
-- Session: 20261219T230000Z
-- Target branch: master
-- Base commit: a342ec3f08222d863c5d153f33f4ff41f04f70cc
-- Evaluated against: a342ec3f08222d863c5d153f33f4ff41f04f70cc (origin/master)
-- Last evaluated: 2026-12-19T23:30:00Z
-- User clarifications received: Yes
+The outline and `TASK-XXX` placeholders are examples, not runnable tasks.
 
 ## Task outline
 
@@ -59,9 +47,9 @@ Suggest structure of todo.md, prompt to agent and if any agent skills are needed
 
 **User decision**: [B] Keep as documentation task to verify end-to-end workflow works.
 
-**Architecture analysis**: Workflow infrastructure exists in `.pi/skills/backlog/`:
-- `SKILL.md` - coordinator instructions
-- `run-worker.sh` - worker launcher script
+**Architecture analysis**: Workflow infrastructure split into two skills in `.agents/skills/`:
+- `backlog-refinement/` — Task evaluation and analysis skill
+- `backlog-process/` — Implementation coordination skill with worker launcher
 
 **Implementation plan**: Verify existing skills match described workflow, document gaps/improvements, create example usage docs, verify TODO.md structure supports workflow.
 
@@ -70,29 +58,33 @@ Suggest structure of todo.md, prompt to agent and if any agent skills are needed
 **Verification Results:**
 
 ✅ **Infrastructure verified complete:**
-- Coordinator Skill: `.pi/skills/backlog/SKILL.md` (81 lines)
-- Worker Launcher: `.pi/skills/backlog/run-worker.sh` (executable, with input validation)
-- Worker Template: `.pi/skills/backlog/worker.md` (15 lines)
-- Test Suite: `.pi/skills/backlog/run-worker.test.sh`
+- Refinement Skill: `.agents/skills/backlog-refinement/SKILL.md`
+- Process Skill: `.agents/skills/backlog-process/SKILL.md`
+- Worker Launcher: `.agents/skills/backlog-process/run-worker.sh` (executable, with input validation)
+- Worker Template: `.agents/skills/backlog-process/worker.md`
 - Agent Validation Skills: `terraform-validation`, `ansible-validation`, `kubernetes-manifest-validation`
+- Domain Model: `GLOSSARY.md` created
 - Git/GH setup: User configured, gh CLI authenticated
 
-✅ **Documentation created:** `docs/backlog-workflow.md` (11.5KB)
-- Complete workflow architecture documentation
-- Usage guide with examples
-- Task definition format specification
-- Validation requirements per AGENTS.md
-- Error handling and recovery procedures
-- Best practices for users/coordinators/workers
+✅ **Documentation created:**
+- `docs/backlog-workflow.md` (17KB) — Complete workflow architecture documentation
+  - Two-phase process description (refinement → processing)
+  - Usage guide with examples
+  - Task definition format specification
+  - Validation requirements per AGENTS.md
+  - Error handling and recovery procedures
+  - Best practices for users/refinement/process/workers
+- `GLOSSARY.md` (5KB) — Domain terminology definitions
 
 **Acceptance Criteria Results:**
-- ✅ "Easy to start workflow with developer out of the loop" - Documented `/skill:backlog` invocation with auto-fetch, session management, task evaluation
-- ✅ "Once workflow is complete, a series of PRs available to review" - Documented PR creation flow with branch naming, title format, body content, and @codex review comment
+- ✅ "Easy to start workflow with developer out of the loop" - Documented `/skill:backlog-refinement` and `/skill:backlog-process` invocations with two-phase workflow
+- ✅ "Once workflow is complete, a series of PRs available to review" - Documented backlog PR (refinement) + task PRs (processing) flow with branch naming, title format, body content, and @codex review comment
 
 **Validation:**
 - All infrastructure components verified present and executable
-- Documentation provides complete usage examples
+- Documentation provides complete usage examples for both skills
 - TODO.md structure confirmed compatible with workflow
+- Domain model established in GLOSSARY.md
 
 ---
 
