@@ -91,7 +91,7 @@ For **every valid task**, inspect relevant code/architecture and add findings un
 1. **Outcome clarity**: Is the desired state well-defined?
 2. **Acceptance criteria**: Are they testable, measurable, non-ambiguous?
 3. **Constraints**: Technical, security, or dependency constraints documented?
-4. **Validation plan**: How will success be verified (see `AGENTS.md` verification skills)?
+4. **Validation plan**: How will success be verified (see the test commands in `AGENTS.md`)?
 5. **Size**: Can this fit in one coherent PR?
 6. **Dependencies**: List other tasks it depends on; verify they exist and aren't cyclic
 7. **Conflicts**: Check for conflicts with pending PRs or other tasks
@@ -329,4 +329,3 @@ Next steps:
 ## Related Skills
 
 - **backlog-process**: Implements READY tasks from a merged BacklogDocument
-- **terraform-validation**, **ansible-validation**, **kubernetes-manifest-validation**: Used during evaluation to understand verification requirements

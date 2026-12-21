@@ -62,7 +62,7 @@ Suggest structure of todo.md, prompt to agent and if any agent skills are needed
 - Process Skill: `.agents/skills/backlog-process/SKILL.md`
 - Worker Launcher: `.agents/skills/backlog-process/run-worker.sh` (executable, with input validation)
 - Worker Template: `.agents/skills/backlog-process/worker.md`
-- Agent Validation Skills: `terraform-validation`, `ansible-validation`, `kubernetes-manifest-validation`
+- Validation scripts now live in `tests/`.
 - Domain Model: `GLOSSARY.md` created
 - Git/GH setup: User configured, gh CLI authenticated
 
@@ -107,9 +107,9 @@ The current repository holds a few verification scripts hidden behind agent skil
 **User decision**: Manually executable tests only, no pre-commit hooks or GitHub Actions integration yet.
 
 **Existing infrastructure**:
-- `.agents/skills/terraform-validation` - tofu validate, tfsec, checkov
-- `.agents/skills/ansible-validation` - ansible-playbook --syntax-check, ansible-lint
-- `.agents/skills/kubernetes-manifest-validation` - YAML validation, SOPS verification
+- `tests/validate-terraform.sh` - tofu validate, tfsec, checkov
+- `tests/validate-ansible.sh` - ansible-playbook --syntax-check, ansible-lint
+- `tests/validate-kubernetes.sh` - YAML validation, SOPS verification
 
 **Implementation plan**: Create executable test scripts that wrap existing validation tools with clear output and exit codes for CI consumption.
 

@@ -1,13 +1,12 @@
 #!/bin/bash
 # Kubernetes Manifest Validation Script
-# Usage: validate.sh [path-to-apps-dir]
+# Usage: tests/validate-kubernetes.sh [path-to-apps-dir]
 # Default: apps
 
 set -e
 
 APPS_DIR="${1:-apps}"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(dirname "$SCRIPT_DIR")/../../.."
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 echo "========================================="
 echo "Kubernetes Manifest Validation"

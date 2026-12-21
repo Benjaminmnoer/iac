@@ -52,7 +52,17 @@ After changes are made, the following verifications must be executed. If any are
 2. **Validate Ansible**: Playbook syntax and linting with production profile
 3. **Validate Kubernetes manifests**: YAML validation, SOPS encryption verification, GitOps patterns
 
-**Note**: Validation tools are available in `.agents/skills/`. Agents should discover appropriate methods based on context and file types.
+Run the scripts directly from the repository root:
+
+```bash
+./tests/validate-terraform.sh
+./tests/validate-ansible.sh
+./tests/validate-kubernetes.sh apps
+./tests/validate-kubernetes.sh infrastructure
+./tests/validate-kubernetes.sh cluster
+```
+
+Report skipped or unavailable checks separately, even if a script exits successfully.
 
 --- 
 ## Git conventions

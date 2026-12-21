@@ -182,7 +182,7 @@ Extract task context for worker from TODO.md:
 - Task ID, title, description, acceptance criteria
 - Constraints from evaluation findings
 - Relevant code paths or architectural patterns identified
-- Validation requirements (which skills/tools to use)
+- Validation requirements (which test commands to run)
 
 **Do NOT include**:
 - Other tasks or full backlog
@@ -246,13 +246,8 @@ ls -la (check for untracked files)
 For each acceptance criterion:
 
 1. **Inspect code**: Read modified files to verify criterion is addressed
-2. **Run validation commands**: Execute relevant checks from `AGENTS.md` verification skills
+2. **Run validation commands**: Run the `tests/` scripts listed in `AGENTS.md` directly from the task worktree root.
 3. **Record evidence**: Command output, file paths, test results
-
-**Validation tools per task type**:
-- Terraform changes: `/skill:terraform-validation` or run `validate.sh`
-- Ansible changes: `/skill:ansible-validation` or run ansible syntax check
-- Kubernetes manifests: `/skill:kubernetes-manifest-validation` or run YAML validation
 
 **Don't treat missing checks as passes**: If a validation cannot run (tool missing, credential unavailable), report the blocker.
 
@@ -392,7 +387,7 @@ gh api --paginate "repos/$slug/pulls" -f head="$owner:agent/$taskId" -f state=al
 ### Validation Results
 
 **Tools used**:
-- `<skill-name>`: <result>
+- `<test command>`: <result>
 - Manual checks: <result>
 
 **Exit codes**: All validations passed (exit code 0)
@@ -541,4 +536,3 @@ Next steps:
 ## Related Skills
 
 - **backlog-refinement**: Evaluates TODO.md and creates backlog PR (must run first)
-- **terraform-validation**, **ansible-validation**, **kubernetes-manifest-validation**: Used during verification phase

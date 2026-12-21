@@ -1,13 +1,12 @@
 #!/bin/bash
 # Ansible Validation Script
-# Usage: validate.sh [path-to-playbook-dir]
+# Usage: tests/validate-ansible.sh [path-to-playbook-dir]
 # Default: ansible/playbooks
 
 set -e
 
 ANSIBLE_DIR="${1:-ansible/playbooks}"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(dirname "$SCRIPT_DIR")/../../.."
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 echo "========================================="
 echo "Ansible Playbook Validation"

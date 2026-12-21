@@ -19,13 +19,13 @@ User → TODO.md → backlog-refinement (evaluates) → User approves → backlo
 | **Backlog File** | `TODO.md` | ✅ Present | Task tracking and evaluation |
 | **Domain Model** | `GLOSSARY.md` | ✅ Present | Terminology definitions |
 
-### Agent Validation Skills
+### Validation scripts
 
-| Skill | Location | Purpose |
+| Domain | Location | Purpose |
 |-------|----------|---------|
-| `terraform-validation` | `.agents/skills/terraform-validation/` | OpenTofu validate, tfsec, checkov |
-| `ansible-validation` | `.agents/skills/ansible-validation/` | Ansible syntax, ansible-lint |
-| `kubernetes-manifest-validation` | `.agents/skills/kubernetes-manifest-validation/` | YAML validation, SOPS verification |
+| OpenTofu | `tests/validate-terraform.sh` | OpenTofu validate, tfsec, checkov |
+| Ansible | `tests/validate-ansible.sh` | Ansible syntax, ansible-lint |
+| Kubernetes | `tests/validate-kubernetes.sh` | YAML validation, SOPS verification |
 
 ---
 
@@ -354,7 +354,7 @@ tfsec scan .                        # Security scan
 checkov -d terraform/               # Compliance check
 ```
 
-**Automation**: Use `.agents/skills/terraform-validation/scripts/validate.sh`
+**Automation**: Run `./tests/validate-terraform.sh` from the repository root.
 
 ### Ansible Changes (`ansible/`)
 ```bash
@@ -362,9 +362,10 @@ ansible-playbook --syntax-check playbook.yaml  # Syntax
 ansible-lint playbook.yaml                     # Linting
 ```
 
-**Automation**: Use `.agents/skills/ansible-validation/scripts/validate.sh`
+**Automation**: Run `./tests/validate-ansible.sh` from the repository root.
 
-### Kubernetes Manifests (`apps/`, `infrastructure/`)
+### Kubernetes Manifests (`apps/`, `infrastructure/`, `cluster/`)
+Run `./tests/validate-kubernetes.sh <directory>` for each directory from the repository root.
 ```bash
 kubectl apply --dry-run=client -f manifest.yaml  # K8s validation
 # SOPS verification: check for ENC[AES256_GCM markers in secrets
