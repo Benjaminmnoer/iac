@@ -4,6 +4,8 @@
 
 Infrastructure-as-code for a homelab: OpenTofu provisioning, Ansible configuration, Talos on bare metal, FluxCD based GitOps. 
 
+**Security**: See `SECURITY.md` for security policy and personal baseline standards.
+
 ---
 ## Development guidelines
 
