@@ -1,6 +1,6 @@
 ---
 name: backlog-process
-description: Process READY tasks from a merged TODO.md, create task branches, delegate to workers, verify implementations, and publish task PRs. Requires COMMITTED BacklogDocument. Run with /skill:backlog-process.
+description: Implement independently evaluated READY tasks from origin/master, verify worker changes and publish task PRs. Run with /skill:backlog-process.
 disable-model-invocation: true
 ---
 
@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 You are the **implementation coordinator**. Your job is to process tasks marked `READY` in a **committed** `TODO.md` (merged to `master`). You create task branches, delegate to isolated worker sessions, verify implementations, and publish task PRs.
 
-**Prerequisite**: A BacklogDocument must be in COMMITTED state (merged backlog PR from `backlog-refinement`). This skill does NOT evaluate tasks—that belongs to the refinement phase.
+**Eligibility is per task.** Only start work whose current evaluation and `READY` status are both merged to `master`. Skip unrelated `NEW` and `NEEDS_REVIEW` entries without blocking eligible tasks. Never perform refinement or promote an entry here.
 
 Follow `AGENTS.md` in every phase. Never push to `master`, force-push, deploy, approve, merge, close, or automatically respond to reviews. Leave all PRs for the user to review manually.
 
@@ -29,23 +29,22 @@ Follow `AGENTS.md` in every phase. Never push to `master`, force-push, deploy, a
    git fetch origin master
    ```
    
-3. **Verify BacklogDocument is COMMITTED**: Check that `TODO.md` in `master` has evaluation findings:
+3. **Freeze the fetched base** for a new session and verify its backlog exists:
    ```bash
-   git show origin/master:TODO.md | grep -A5 "#### Evaluation"
+   baseCommit=$(git rev-parse --verify origin/master)
+   git show "$baseCommit:TODO.md"
    ```
-   
-   **Block if not evaluated**: If TODO.md lacks evaluation sections or has tasks with status `NEW`, stop and ask user to run `/skill:backlog-refinement` first.
-
-4. **Freeze base SHA**: Record current `origin/master` as `BaseCommit`. This is the foundation for all task branches in this session.
+   Stop if the fetch or either read fails. Never substitute a local edit or an open refinement PR. On resume, keep the recorded base and check compatibility with the fetched target.
 
 ### 1.2 Check for Active Sessions
 
 List local and remote `agent/*` branches, worktrees, and GitHub PRs:
 
 ```bash
-git branch -a | grep '^ *agent/DEV-'
+git for-each-ref --format='%(refname:short)' refs/heads/agent/ refs/remotes/origin/agent/
 git worktree list --porcelain
-gh api --paginate --method GET "repos/$slug/pulls" -f head="$owner:agent/*" -f state=all
+# For each task ID, regardless of category:
+gh api --paginate --method GET "repos/$slug/pulls" -f head="$owner:agent/$taskId" -f state=all
 ```
 
 **Resume scenarios:**
@@ -53,7 +52,7 @@ gh api --paginate --method GET "repos/$slug/pulls" -f head="$owner:agent/*" -f s
 - Task worktree with uncommitted changes
 - Open task PR without review request completed
 
-**Do not duplicate**: If a task already has an active branch/worktree/PR, resume that rather than creating another.
+**Do not duplicate**: Reconcile an existing branch, worktree or PR with the recorded task and merged requirements before resuming. Never resume implementation for `NEW` or `NEEDS_REVIEW`. If ownership or remote state is unclear, preserve the work and skip that task.
 
 ### 1.3 Generate Session ID
 
@@ -73,50 +72,40 @@ TODO.md SHA: <sha from master>
 
 ### 2.1 Parse TODO.md
 
-Read `TODO.md` from the **original checkout** (or fetch from `origin/master`):
-
-```bash
-git show origin/master:TODO.md
-```
-
-Parse tasks under `## Tasks`:
+Read the frozen `TODO.md` from section 1.1. Parse only the `## Tasks` section, in file order. Each task ends at the next task or higher-level heading. Match status metadata and evaluation evidence **within that task**, not across the document.
 - Format: `### ID — Title` or `### ID - Title`
 - Skip outline section and `TASK-XXX` examples
 - Extract: ID, status, dependencies, description, acceptance criteria, evaluation findings
 
 ### 2.2 Filter READY Tasks
 
-Select tasks with **status = READY**:
+Apply these decisions independently to each entry:
 
-```bash
-grep -B1 "Status: READY" TODO.md | grep "^### " 
-```
+| Task status | Action |
+| --- | --- |
+| `READY` | Require a unique valid ID, description, testable criteria and its own nonempty, current `#### Evaluation`. Then check dependencies and compatibility below. |
+| `NEW`, `NEEDS_REVIEW` | Skip unchanged and suggest refinement. Prior or historical evaluations cannot override the status. |
+| `BLOCKED`, `NEEDS_CLARIFICATION`, `NEEDS_BREAKDOWN` | Skip until resolved by refinement. |
+| `IN_PROGRESS`, `PUBLISH_PENDING`, `IN_REVIEW` | Reconcile existing work only. Never start a duplicate. |
+| `FAILED`, `DONE`, `CLOSED` | Do not start or automatically retry. |
 
-**Exclude**:
-- `NEW` (not evaluated)
-- `BLOCKED` (dependencies not met)
-- `NEEDS_CLARIFICATION` (awaiting user decisions)
-- `NEEDS_BREAKDOWN` (too large, needs decomposition)
-- `IN_PROGRESS`, `PUBLISH_PENDING`, `IN_REVIEW` (already in pipeline)
-- `DONE`, `CLOSED` (terminal states)
+Skip and report malformed, duplicate, missing-status or stale entries, including `READY` with only `#### Evaluation history`. Do not borrow findings from another task. Continue with unrelated candidates. If nothing qualifies and there is no existing work to reconcile, report the reasons and stop without creating branches, worktrees, workers or PRs. Recommend `/skill:backlog-refinement` for pending evaluations.
 
 ### 2.3 Verify Dependencies
 
 For each READY task:
 
-1. **Check declared dependencies**: Parse `Depends on: <TASK-ID>` field
-2. **Verify satisfied**: Dependency is satisfied ONLY if its changes are verified in fetched `master` (including squash merges)
-3. **Block if not met**: If dependency PR is open but not merged, mark task as temporarily BLOCKED
+1. Read all comma-separated `Depends on` IDs (`None` means no dependencies). Check the active backlog and `docs/TODO-archive.md` if present at the same fetched commit.
+2. Verify each prerequisite's required changes in fetched `master`, including squash merges. A status or open PR is not proof.
+3. Skip and report the affected task if a dependency is missing, cyclic, `NEW`, `NEEDS_REVIEW` or otherwise unsatisfied, or if work conflicts with another task or PR. Do not rewrite skipped entries or block unrelated work.
 
 **No stacked PRs**: Each task must stand alone on `master`, not depend on other pending task PRs.
 
 ### 2.4 Compatibility Check
 
-Before processing any task, verify `origin/master` hasn't changed significantly from FrozenBase:
+Before each delegation (including corrections) and publication, fetch `origin/master` again. Compare the selected entry against the frozen assignment and repeat the dependency and conflict checks. An unrelated addition or revision alone does not invalidate this task.
 
-1. **Compare SHAs**: If `origin/master` moved since session start, re-read TODO.md
-2. **Check for drift**: Have requirements, dependencies, or conflicts changed?
-3. **Re-evaluate if needed**: If significant changes detected, checkpoint and ask user to decide whether to continue with old base or start new session
+If the selected task is no longer authorized, its requirements or evaluation changed, or its base is incompatible, pause that task, preserve its work and report why. Do not implement from stale instructions. Consider newly eligible tasks in a new session, not against an older base.
 
 **Do not silently rebase**: Never rebase, stash, or reset earlier tasks to fit a new session. Leave interrupted work intact.
 
@@ -124,11 +113,11 @@ Before processing any task, verify `origin/master` hasn't changed significantly 
 
 ## 3. Process Tasks Sequentially
 
-Process READY tasks **one at a time** in file order (as they appear in TODO.md). Complete each task's full lifecycle before starting the next: delegate → verify → commit → publish → update TODO.md.
+Process only the eligible `READY` tasks from section 2, **one at a time** in file order. Complete each task's full lifecycle before starting the next: delegate → verify → commit → publish → update TODO.md.
 
 ### 3.1 Pre-Delegation Checkpoint
 
-Before running worker for task `<TASK-ID>`:
+Before starting task `<TASK-ID>`, complete sections 2.2–2.4. Use the merged task definition, not an unmerged local version. Preserve all unrelated entries.
 
 1. **Update TODO.md locally** (in original checkout):
    - Change status from `READY` to `IN_PROGRESS`
@@ -140,7 +129,7 @@ Before running worker for task `<TASK-ID>`:
    git commit -m "backlog: mark <TASK-ID> as IN_PROGRESS"
    ```
 
-3. **Re-fetch target**: Fetch `origin/master` again to ensure latest state
+3. **Confirm compatibility** again before launching the worker (section 2.4).
 
 ---
 
@@ -163,7 +152,7 @@ git worktree add -b "agent/$taskId" "$repo.backlog-worktrees/agent/$taskId" "$ba
 
 ### 4.2 Prepare Assignment Document
 
-Extract task context for worker from TODO.md:
+Extract only the selected task's current, approved context from the frozen `TODO.md`. Exclude superseded evaluation history:
 
 ```markdown
 <Task ID> — <Title>
@@ -510,7 +499,7 @@ Results:
   - <TASK-ID>: <PR URL>
 • Failed: <count> tasks
   - <TASK-ID>: <reason>
-• Skipped (not READY): <count> tasks
+• Skipped: <count> tasks (list IDs and reasons, including pending reassessments)
 
 Backlog PR: <URL or "not created">
 
@@ -524,8 +513,7 @@ Next steps:
 
 ## Key Constraints
 
-- **Requires COMMITTED BacklogDocument**: TODO.md must have evaluation findings merged to master
-- **Processes READY tasks only**: Does not evaluate or modify task status except IN_PROGRESS → PUBLISH_PENDING → IN_REVIEW/DONE/FAILED
+- **Per-task eligibility**: Start only evaluated `READY` entries from `origin/master`. Leave skipped entries unchanged.
 - **Sequential processing**: One task at a time, full lifecycle before next
 - **No stacked PRs**: Each task branches from FrozenBase (or re-evaluated compatible base)
 - **Worker isolation**: Workers implement only; coordinator verifies, commits, publishes
@@ -535,4 +523,4 @@ Next steps:
 
 ## Related Skills
 
-- **backlog-refinement**: Evaluates TODO.md and creates backlog PR (must run first)
+- **backlog-refinement**: Evaluates or reassesses tasks before they can become `READY`.

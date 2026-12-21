@@ -1,6 +1,6 @@
 ---
 name: backlog-refinement
-description: Evaluate TODO.md tasks, add analysis/findings, and create a backlog PR for user review. Does NOT implement tasks or create worktrees. Run with /skill:backlog-refinement.
+description: Evaluate new tasks and reassess changed tasks in TODO.md, then propose backlog updates for review without implementing tasks. Run with /skill:backlog-refinement.
 disable-model-invocation: true
 ---
 
@@ -85,7 +85,7 @@ Tasks live under `## Tasks` in file order. Parse `### ID — Title` or `### ID -
 
 ### 2.2 Evaluate Each Task
 
-For **every valid task**, inspect relevant code/architecture and add findings under `#### Evaluation`, `#### Questions and blockers`, and/or `#### Implementation` sections:
+Inspect the whole backlog for dependencies and conflicts. Preserve `IN_PROGRESS`, `PUBLISH_PENDING`, `IN_REVIEW`, `FAILED`, `DONE` and `CLOSED` entries and flag concerns for the user rather than resetting them. For every other valid task, inspect the relevant code and record findings under `#### Evaluation` and `#### Questions and blockers`.
 
 **Required analysis:**
 1. **Outcome clarity**: Is the desired state well-defined?
@@ -109,16 +109,21 @@ Use these statuses:
 | Status | Meaning |
 |--------|---------|
 | `NEW` | Not evaluated yet (default if omitted) |
+| `NEEDS_REVIEW` | Previously evaluated, but a material change invalidated that evaluation. Not PR review. |
 | `READY` | Clear, testable, independently actionable, sized for one PR |
 | `NEEDS_CLARIFICATION` | Specific user decisions needed (list them under Questions and blockers) |
 | `NEEDS_BREAKDOWN` | Too large or complex; propose child scopes and ask for approval |
 | `BLOCKED` | Dependency, conflict, unavailable prerequisite, or ambiguous artifact prevents progress |
 
-**Dependency resolution**: A dependency is satisfied ONLY when verified in fetched `master` (including squash merges), not just because its PR is open. No stacked PRs allowed.
+**Reassessment:** For `NEEDS_REVIEW`, read the review reason and compare the changed requirements with the prior findings. Repeat all seven checks, including effects on dependent tasks. If reassessment is incomplete, retain `NEEDS_REVIEW` and explain what remains. On completion, move superseded findings and the review reason to `#### Evaluation history`. Keep a single current `#### Evaluation` with the new evidence and all still-applicable user decisions.
+
+Only refinement can assign or restore `READY`. After evaluating `NEW` or `NEEDS_REVIEW`, choose `READY`, `NEEDS_CLARIFICATION`, `NEEDS_BREAKDOWN` or `BLOCKED` based on current evidence, never the previous status. Cosmetic edits alone do not invalidate an evaluation.
+
+**Dependency resolution**: Treat missing, cyclic, `NEW` or `NEEDS_REVIEW` dependencies as blockers for dependent tasks only. Verify required changes in fetched `master` (including squash merges); an open PR is not enough. No stacked PRs.
 
 ### 2.4 Evaluation Sections Format
 
-Append to each task:
+Use this format for the current evaluation of each assessed task:
 
 ```markdown
 #### Evaluation
@@ -136,11 +141,12 @@ Append to each task:
 
 ## 3. Commit Evaluation Results
 
+If no tasks are `READY`, go directly to section 5.1 **before** committing or publishing. Otherwise include any outstanding `NEEDS_REVIEW` entries and their reasons in the checkpoint, PR and summary.
+
 ### 3.1 Checkpoint During Evaluation
 
 Edit **only** the coordination worktree's `TODO.md`. Commit after:
-- Initial session setup
-- Completing full evaluation of all tasks
+- Completing evaluation of the backlog
 - Any consequential change or recovery from failure
 
 **Commit message format**:
@@ -149,6 +155,7 @@ backlog: evaluate tasks for session <session-id>
 
 Tasks evaluated: <count>
 READY: <count>
+NEEDS_REVIEW: <count>
 BLOCKED: <count>
 NEEDS_CLARIFICATION: <count>
 NEEDS_BREAKDOWN: <count>
@@ -204,6 +211,7 @@ gh api --paginate "repos/$slug/pulls" -f head="$owner:backlog/$sessionId" -f sta
 ### Task Status Breakdown
 
 - **READY**: <count> tasks ready for implementation
+- **NEEDS_REVIEW**: <count> pending reassessments (list IDs and reasons)
 - **BLOCKED**: <count> tasks blocked (see details below)
 - **NEEDS_CLARIFICATION**: <count> tasks awaiting decisions
 - **NEEDS_BREAKDOWN**: <count> tasks need decomposition
@@ -237,7 +245,7 @@ After creating or reusing the PR:
 
 ### 5.1 Zero READY Tasks
 
-If evaluation finds **no tasks with status READY** (all are BLOCKED, NEEDS_CLARIFICATION, or NEEDS_BREAKDOWN):
+If evaluation finds **no tasks with status READY**, including when reassessments remain incomplete:
 
 **Do NOT create a PR**. Instead:
 
@@ -247,6 +255,7 @@ If evaluation finds **no tasks with status READY** (all are BLOCKED, NEEDS_CLARI
    
    No READY tasks found. All tasks require attention:
    
+   • NEEDS_REVIEW (<count>): [list task IDs and remaining checks]
    • BLOCKED (<count>): [list task IDs and blockers]
    • NEEDS_CLARIFICATION (<count>): [list questions needed]
    • NEEDS_BREAKDOWN (<count>): [list proposed decompositions]
@@ -256,8 +265,7 @@ If evaluation finds **no tasks with status READY** (all are BLOCKED, NEEDS_CLARI
    2. Approve breakdown proposals or adjust scope
    3. Unblock dependencies
    
-   Once tasks are marked READY in TODO.md (locally or via PR), 
-   you can re-run /skill:backlog-refinement to create an evaluatable backlog.
+   After resolving these items, re-run /skill:backlog-refinement to reassess readiness.
    ```
 
 2. **Suggest next steps**: Recommend user edits to TODO.md or suggest running refinement again after changes.
@@ -297,7 +305,8 @@ Base commit: <baseCommit>
 Tasks evaluated: <count>
 
 Status breakdown:
-• READY: <count> → eligible for backlog-process
+• READY: <count> → candidates for backlog-process after merge
+• NEEDS_REVIEW: <count> (IDs and reasons)
 • BLOCKED: <count>
 • NEEDS_CLARIFICATION: <count>  
 • NEEDS_BREAKDOWN: <count>
@@ -328,4 +337,5 @@ Next steps:
 
 ## Related Skills
 
-- **backlog-process**: Implements READY tasks from a merged BacklogDocument
+- **backlog-add**: Captures new tasks and flags material revisions for reassessment.
+- **backlog-process**: Implements individually evaluated READY tasks merged to `master`.

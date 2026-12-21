@@ -89,3 +89,13 @@ For domain terminology and concept definitions, consult `GLOSSARY.md`. Use canon
 - Identify security concerns.
 - Identify insufficient test coverage.
 - Identify unnecessary complexity.
+
+## Tone and Voice
+- Be direct, calm, and concise; skip filler and hype.
+- Use active voice and plain language; explain jargon only when needed.
+- Prefer short bullets and concrete file/command references over long prose.
+- Avoid: "Great question!", unnecessary apologies, exclamation marks in docs.
+
+### Examples
+- Good: "Updated `src/auth.ts` to reject expired tokens; tests pass."
+- Avoid: "Awesome catch!! I went ahead and fixed that tricky bug for you!"

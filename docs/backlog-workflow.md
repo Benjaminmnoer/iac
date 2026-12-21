@@ -1,10 +1,14 @@
 # Backlog Workflow Documentation
 
-This document describes the automated backlog management workflow for the IaC repository. The workflow is split into **two separate skills** that operate in sequence: evaluation and implementation.
+Start with `/skill:backlog-add` to discuss an idea. A clear, self-contained change can be implemented directly as a **OneShot** with your approval. Otherwise, use three separately invoked stages:
 
-```
-User → TODO.md → backlog-refinement (evaluates) → User approves → backlog-process (implements) → PRs → GitHub Review
-```
+| Stage | Command | Result |
+| --- | --- | --- |
+| 1. Capture | `/skill:backlog-add [idea]` | Approved edits on your current branch, left uncommitted |
+| 2. Refine | `/skill:backlog-refinement` | Evaluation of the merged backlog and a reviewable backlog PR when work is ready |
+| 3. Process | `/skill:backlog-process` | Implementation PRs for eligible tasks on `origin/master` |
+
+Nothing automatically starts the next stage. Merge captured tasks before refining them, and merge their evaluations before processing them. Unrelated new work does not invalidate an existing evaluation.
 
 ## Infrastructure Overview ✅
 
@@ -12,6 +16,7 @@ User → TODO.md → backlog-refinement (evaluates) → User approves → backlo
 
 | Component | Location | Status | Description |
 |-----------|----------|--------|-------------|
+| **Add Skill** | `.agents/skills/backlog-add/SKILL.md` | ✅ Present | Interactive task capture or direct implementation |
 | **Refinement Skill** | `.agents/skills/backlog-refinement/SKILL.md` | ✅ Present | Task evaluation and analysis |
 | **Process Skill** | `.agents/skills/backlog-process/SKILL.md` | ✅ Present | Task implementation coordination |
 | **Worker Launcher** | `.agents/skills/backlog-process/run-worker.sh` | ✅ Present | Spawns isolated worker sessions |
@@ -31,31 +36,12 @@ User → TODO.md → backlog-refinement (evaluates) → User approves → backlo
 
 ## Workflow Architecture
 
-### Two-Phase Process
-
-The backlog workflow operates in **two distinct phases**:
-
-#### Phase 1: Refinement (`backlog-refinement`)
-- **Purpose**: Analyze TODO.md, add evaluation findings, create backlog PR
-- **Output**: Evaluated BacklogDocument with READY/BLOCKED status assignments
-- **Does NOT**: Create task branches, implement tasks, or start workers
-- **Command**: `/skill:backlog-refinement`
-
-#### Phase 2: Processing (`backlog-process`)
-- **Purpose**: Implement READY tasks from merged TODO.md, create task PRs
-- **Input**: COMMITTED BacklogDocument (merged backlog PR from Phase 1)
-- **Does**: Creates task worktrees, delegates to workers, verifies, publishes
-- **Command**: `/skill:backlog-process`
-
-### Why Split?
-
-**Separation of concerns**:
-1. Evaluation is documentation-heavy; implementation is code-heavy
-2. User can review evaluation findings before committing to implementation
-3. Each skill has focused responsibilities and clearer failure modes
-4. Independent invocation allows re-running evaluation without touching implementation
-
 ### Roles
+
+#### Add Skill (`backlog-add`)
+- **Owns**: Understanding the problem, checking for overlap and proposing outcomes, acceptance criteria and known dependencies.
+- **Writes**: Approved task changes in `TODO.md`, agreed terms in `GLOSSARY.md` and justified architectural decisions in `docs/adr/`.
+- **Never**: Grants `READY`, commits changes, publishes branches or starts another backlog stage.
 
 #### Refinement Skill (`backlog-refinement`)
 - **Owns**: BacklogDocument analysis, evaluation findings, backlog PR creation
@@ -65,8 +51,8 @@ The backlog workflow operates in **two distinct phases**:
 
 #### Process Skill (`backlog-process`)
 - **Owns**: Task implementation coordination, worker delegation, task PR creation
-- **Creates**: `agent/<TASK-ID>` branches for each READY task
-- **Requires**: COMMITTED BacklogDocument (merged to master)
+- **Creates**: `agent/<TASK-ID>` branches for each eligible READY task
+- **Requires**: Each selected task's own current evaluation and `READY` status merged to `master`, with dependencies satisfied and no conflicts
 - **Stops at**: Task PRs created with @codex review comments
 
 #### Worker Agent
@@ -89,9 +75,20 @@ $repo.backlog-worktrees/                  # Isolated worktrees directory
 
 ```mermaid
 graph TD
-    subgraph "Phase 1: Refinement"
+    subgraph "1. Capture"
+        Add[Start /skill:backlog-add] --> Check[Check existing and archived tasks]
+        Check --> Choice{OneShot and approved for direct work?}
+        Choice -->|Yes| Direct[Implement and test locally without a task]
+        Choice -->|Backlog| Discuss[Interview with grill-with-docs]
+        Discuss --> Confirm[Confirm complete task proposal]
+        Confirm -->|Approved| Edit[Edit TODO.md locally]
+    end
+    Edit --> Merge[User submits and merges changes]
+    Merge --> A
+
+    subgraph "2. Refine"
         A[Start /skill:backlog-refinement] --> B[Fetch origin/master]
-        B --> C[Create backlog/<session-id> worktree]
+        B --> C[Create coordination worktree]
         C --> D[Read TODO.md + AGENTS.md]
         D --> E[Evaluate ALL tasks]
         E --> F{READY tasks exist?}
@@ -103,12 +100,12 @@ graph TD
     
     J --> K[User reviews & merges]
     
-    subgraph "Phase 2: Processing"
+    subgraph "3. Process"
         K --> L[Start /skill:backlog-process]
-        L --> M[Verify TODO.md is COMMITTED]
-        M --> N[Identify READY tasks]
-        N --> O[For each READY task]
-        O --> P[Create agent/<TASK-ID> worktree]
+        L --> M[Read TODO.md from fetched master]
+        M --> N[Check evaluation and dependencies per task]
+        N --> O[For each eligible READY task]
+        O --> P[Create task worktree]
         P --> Q[Run worker via run-worker.sh]
         Q --> R[Verify worker output]
         R --> S{Passes?}
@@ -124,7 +121,28 @@ graph TD
 
 ## Usage Guide
 
-### Phase 1: Evaluate Your Backlog
+### Stage 1: Capture an idea or implement a OneShot
+
+```text
+/skill:backlog-add
+/skill:backlog-add I want to improve local testing for infrastructure changes
+```
+
+Without an argument the skill asks what you want to accomplish. It checks the code, `TODO.md` and `docs/TODO-archive.md` (if present) before interviewing. For example, the testing idea overlaps `DEV-002`. You can revise that task, propose related work with a dependency, keep genuinely distinct work separate, or stop.
+
+**OneShot:** If the outcome, implementation and checks are clear, no dependency or design decision remains open and the work fits one session, the skill offers direct implementation. It summarizes the scope, acceptance criteria and tests, then waits for your choice: implement directly, use the backlog, or stop. Only explicit approval starts implementation. A OneShot uses the current branch, leaves changes uncommitted and creates no task, ID or worker. Normal checks and PR rules still apply. If the scope grows, the agent pauses, preserves the work and offers an interview. An interview can also reveal a OneShot.
+
+**Backlog:** The skill invokes the global `grill-with-docs` interview, which uses `grilling` and `domain-modeling`. These are user-installed skills under `~/.agents/skills/`, not copies in the repository. If a required skill is missing, the interview stops and identifies it. The interview records agreed terminology and offers an ADR only for a consequential, non-obvious trade-off that is hard to reverse.
+
+Review all proposed edits together, including any split into independent tasks, new categories, IDs and dependencies. The skill allocates the next unused number per prefix across the backlog, archive and proposal. It never reuses IDs. Only after your approval does it change `TODO.md`:
+
+- New entries start at `NEW`. Only refinement can grant `READY`.
+- Material changes to an evaluated, unstarted task set `NEEDS_REVIEW` and record a review reason. Prior decisions and findings are preserved. Spelling and formatting fixes do not invalidate readiness.
+- Work in progress, failed work, tasks in PR review and terminal tasks are not reset. Archived entries are read-only.
+
+Review the local diff and submit it through your normal PR workflow. Refinement reads `origin/master`, not your uncommitted changes.
+
+### Stage 2: Evaluate Your Backlog
 
 **Prerequisites**:
 - Clean working directory: `git status` should show "nothing to commit"
@@ -142,10 +160,9 @@ graph TD
    - Checks for existing sessions (resumes if found)
    - Creates new `backlog/<timestamp>` branch
    - Evaluates all tasks in `TODO.md`
-   - Adds evaluation findings to each task
-   - Assigns status: READY, BLOCKED, NEEDS_CLARIFICATION, or NEEDS_BREAKDOWN
-   - Commits TODO.md changes
-   - Creates backlog PR for review
+   - Reassesses `NEEDS_REVIEW` tasks against current requirements and preserves earlier findings as history
+   - Assigns `READY`, `BLOCKED`, `NEEDS_CLARIFICATION` or `NEEDS_BREAKDOWN` after evaluation; incomplete reassessments remain `NEEDS_REVIEW`
+   - If any tasks are `READY`, commits `TODO.md` changes and creates a backlog PR for review
 
 3. **If no READY tasks found**: Skill enters interactive mode and asks you to:
    - Answer clarification questions
@@ -155,14 +172,13 @@ graph TD
 
 4. **Review the backlog PR**: Check evaluation findings, approve or request changes
 
-5. **Merge backlog PR**: Once merged, tasks are marked COMMITTED and ready for processing
+5. **Merge the backlog PR**: Only tasks with a current evaluation and `READY` status become candidates for processing.
 
-### Phase 2: Implement READY Tasks
+### Stage 3: Implement READY Tasks
 
 **Prerequisites**:
 - Clean working directory
-- TODO.md in master has merged evaluation (COMMITTED state)
-- At least one task with status `READY`
+- For new work, at least one `READY` task with its own current `#### Evaluation` in `origin/master:TODO.md`
 
 **Steps**:
 
@@ -172,9 +188,10 @@ graph TD
    ```
 
 2. **What happens automatically**:
-   - Verifies TODO.md has evaluation findings
-   - Identifies all READY tasks
-   - Processes each READY task sequentially:
+   - Reads the fetched backlog, not local or unmerged task edits
+   - Skips `NEW`, `NEEDS_REVIEW` and other ineligible entries without changing them
+   - Verifies each candidate's own evaluation, merged dependencies and compatibility with other work
+   - Processes eligible tasks sequentially in file order:
      - Creates `agent/<TASK-ID>` worktree from frozen base
      - Delegates to isolated worker session
      - Verifies implementation against acceptance criteria
@@ -185,6 +202,18 @@ graph TD
 3. **Review task PRs**: Check each PR's implementation and validation results
 
 4. **Merge task PRs**: Once approved, merge to master
+
+#### Example: Mixed backlog on master
+
+| Task | Status | Evidence or dependency | Processing decision |
+| --- | --- | --- | --- |
+| `EX-001` | `NEW` | Not evaluated | Skip |
+| `EX-002` | `NEEDS_REVIEW` | Previous evaluation exists | Skip |
+| `EX-003` | `READY` | Current evaluation, depends on `EX-002` | Skip until the dependency is satisfied |
+| `EX-004` | `READY` | Current evaluation, independent and compatible | Process |
+| `EX-005` | `READY` | No evaluation of its own | Skip and request refinement |
+
+Only `EX-004` qualifies. Without it, processing reports the reasons and starts no new work.
 
 ### Task Definition Format
 
@@ -241,7 +270,7 @@ Clear description of desired functionality. Include context and constraints.
 
 ### Example: Full Workflow
 
-**Step 1**: User adds task to TODO.md:
+**Step 1**: Run `/skill:backlog-add Add monitoring for the new VM`, approve the proposed task and merge the captured entry through a PR:
 ```markdown
 ### DEV-005 — Add monitoring for new VM
 
@@ -305,15 +334,18 @@ Deploy Node Exporter for the new Proxmox VM and configure Prometheus scraping.
 
 ## Task Status Transitions
 
-### Refinement Phase States
+### Capture and refinement states
+
+`backlog-add` can flag a material revision for reassessment, but only `backlog-refinement` can assign or restore `READY`. `NEEDS_REVIEW` refers to requirements; `IN_REVIEW` refers to a published implementation.
 
 | Status | Meaning | Transition To |
 |--------|---------|---------------|
 | `NEW` | Not evaluated yet | READY, NEEDS_CLARIFICATION, NEEDS_BREAKDOWN, BLOCKED |
-| `READY` | Clear, testable, independently actionable | IN_PROGRESS (in processing phase) |
-| `NEEDS_CLARIFICATION` | User decisions required | READY (after user responds) |
-| `NEEDS_BREAKDOWN` | Too large/complex | READY (after split approved) |
-| `BLOCKED` | Dependency/conflict prevents progress | READY (after blocker resolved) |
+| `NEEDS_REVIEW` | Evaluation outdated after a material change | READY, NEEDS_CLARIFICATION, NEEDS_BREAKDOWN, BLOCKED after reassessment |
+| `READY` | Clear, testable, independently actionable | IN_PROGRESS or NEEDS_REVIEW if materially revised |
+| `NEEDS_CLARIFICATION` | User decisions required | Reassess after answers; NEEDS_REVIEW for material changes |
+| `NEEDS_BREAKDOWN` | Too large/complex | Reassess after approved split; new child tasks start at NEW |
+| `BLOCKED` | Dependency/conflict prevents progress | Reassess after resolution; NEEDS_REVIEW for material changes |
 
 ### Processing Phase States
 
@@ -333,8 +365,10 @@ Deploy Node Exporter for the new Proxmox VM and configure Prometheus scraping.
 
 Key terms defined in `GLOSSARY.md`:
 
-- **BacklogDocument**: TODO.md with lifecycle states (RAW → EVALUATED → COMMITTED → PROCESSING)
-- **ReadyTask**: Task with status READY in a COMMITTED BacklogDocument
+- **OneShot**: Approved direct work outside the backlog, not a task status
+- **BacklogDocument**: `TODO.md`, which can contain tasks at different stages
+- **BacklogTask**: A tracked unit of planned work with a permanent ID
+- **ReadyTask**: A task with a current evaluation and `READY` status merged to `master`
 - **FrozenBase**: Git SHA of origin/master when session starts; task branches derive from this
 - **BacklogSession**: A refinement+processing pair with unique session ID
 - **CoordinationWorktree**: Worktree for managing TODO.md (backlog/<session-id>)
@@ -379,12 +413,12 @@ kubectl apply --dry-run=client -f manifest.yaml  # K8s validation
 
 | Issue | Symptom | Resolution |
 |-------|---------|------------|
-| **Dirty working tree** | Skill won't start | Commit or stash local changes first |
-| **TODO.md not evaluated** | Process skill refuses to run | Run `/skill:backlog-refinement` first |
+| **Dirty working tree** | Refinement or processing won't start | Review and finish local changes first |
+| **Missing or stale evaluation** | Processing skips the affected task | Run `/skill:backlog-refinement` and merge its findings |
 | **No READY tasks** | Refinement enters interactive mode | Answer questions, update TODO.md |
 | **Worker fails validation** | Status: FAILED after 2 attempts | Preserve worktree, manual intervention needed |
 | **GitHub API error** | Can't create/comment on PR | Check `gh auth status` |
-| **Base commit drift** | Session base differs from master | Finish current session, start new one |
+| **Base commit drift** | Session base differs from master | Check compatibility per task; pause affected work and preserve edits |
 
 ### Recovery Procedures
 
@@ -416,7 +450,7 @@ kubectl apply --dry-run=client -f manifest.yaml  # K8s validation
 2. **Define testable acceptance criteria**: Use bullet points, avoid ambiguity
 3. **One concern per task**: Makes PRs easier to review and revert
 4. **Review backlog PR carefully**: Merged evaluation becomes source of truth
-5. **Run skills in order**: Refinement first, then processing
+5. **Invoke each stage explicitly**: Capture, refine, then process. Existing eligible tasks don't need another interview.
 
 ### For Refinement Skill
 
@@ -427,7 +461,7 @@ kubectl apply --dry-run=client -f manifest.yaml  # K8s validation
 
 ### For Process Skill
 
-1. **Verify COMMITTED state**: Don't process unmerged evaluations
+1. **Verify each task separately**: Don't process missing, outdated or unmerged evaluations
 2. **Check dependencies rigorously**: Verify in merged master, not open PRs
 3. **Sequential processing**: Complete one task fully before starting next
 4. **Independent verification**: Don't trust worker reports blindly
@@ -443,17 +477,17 @@ kubectl apply --dry-run=client -f manifest.yaml  # K8s validation
 
 ## Troubleshooting
 
-### "Skill not found: backlog-refinement"
+### Skill not found
 
-Ensure Pi is configured to find `.agents/skills/` directory. Check `pi --help` or configuration.
+Run `/reload` in Pi after adding or editing a skill. All three project commands live under `.agents/skills/` and require explicit invocation. If the interview fails, check the global skills listed in stage 1.
 
-### "TODO.md lacks evaluation findings"
+### A READY task was skipped
 
-You must run `/skill:backlog-refinement` before `/skill:backlog-process`. The process skill requires a COMMITTED BacklogDocument.
+Check the task's own `#### Evaluation`, status, dependencies and conflicting work on `origin/master`. Historical findings are not a current evaluation. Refine the affected task and merge the result. Unrelated eligible work can proceed.
 
 ### "No READY tasks found - entering interactive mode"
 
-All tasks are blocked, need clarification, or need breakdown. Answer the questions presented or update TODO.md with missing information, then re-run refinement.
+No task currently qualifies. Resolve any pending reassessments, blockers, questions or proposed splits, then re-run refinement.
 
 ### Worker validation fails repeatedly
 
@@ -466,6 +500,7 @@ Check:
 
 ## References
 
+- **Add Skill**: `.agents/skills/backlog-add/SKILL.md`
 - **Refinement Skill**: `.agents/skills/backlog-refinement/SKILL.md`
 - **Process Skill**: `.agents/skills/backlog-process/SKILL.md`
 - **Worker Launcher**: `.agents/skills/backlog-process/run-worker.sh`

@@ -6,15 +6,20 @@ Domain terminology for the homelab infrastructure-as-code project.
 
 ## Backlog Management
 
+### OneShot
+A clearly understood, independently actionable change that fits one session and can be implemented directly with explicit user approval. It is an alternative to a **BacklogTask**, not a task status.
+
 ### BacklogDocument
-The `TODO.md` artifact representing the project's task queue and tracking document. Has lifecycle states:
-- **RAW**: User-created, unevaluated tasks (status `NEW`)
-- **EVALUATED**: All tasks analyzed by `backlog-refinement` with evaluation findings added
-- **COMMITTED**: Evaluated BacklogDocument merged to `master` branch
-- **PROCESSING**: `backlog-process` actively implementing READY tasks
+The project's record of planned work (`TODO.md`). Its lifecycle milestones are `RAW`, `EVALUATED`, `COMMITTED` and `PROCESSING`; a committed version can contain **BacklogTasks** at different stages of readiness.
+
+### BacklogTask
+A discrete unit of planned work in the **BacklogDocument** with a permanent identity, a desired outcome and acceptance criteria. A `NEW` task has not yet been evaluated.
+
+### NeedsReview (`NEEDS_REVIEW`)
+A previously evaluated **BacklogTask** whose scope, acceptance criteria, constraints or dependencies have materially changed. It needs reassessment, unlike `IN_REVIEW`, which means an implementation awaits PR review.
 
 ### ReadyTask
-A task in COMMITTED state with status `READY`. Meets all criteria: clear description, testable acceptance criteria, independently actionable, sized for one PR, no unresolved blockers. Eligible for implementation by `backlog-process`.
+A **BacklogTask** whose current evaluation and `READY` status have been merged to `master`. It is clear, testable, independently actionable and sized for one PR.
 
 ### BacklogSession
 A refinement + processing pair identified by a unique session ID (e.g., `20261221`). Creates:
@@ -28,7 +33,7 @@ The Git SHA of `origin/master` when a BacklogSession starts. Task branches deriv
 Validation performed by `backlog-process` before delegating each task: verifies that `origin/master` hasn't changed significantly from the FrozenBase, re-reads BacklogDocument, and blocks if requirements or dependencies have drifted.
 
 ### RefinementOnly
-A `backlog-refinement` invocation that produces **zero READY tasks** (all tasks are `BLOCKED`, `NEEDS_CLARIFICATION`, or `NEEDS_BREAKDOWN`). Triggers interactive user decision mode rather than creating an empty backlog PR.
+A refinement session that produces no **ReadyTask** candidates and requires user input rather than a backlog PR.
 
 ---
 
@@ -103,6 +108,7 @@ Task status indicating verified commit exists but push, PR creation, or review r
 |------|---------|
 | `TODO.md` | BacklogDocument (task queue) |
 | `docs/TODO-archive.md` | Completed tasks archive |
+| `.agents/skills/backlog-add/` | Task creation and OneShot selection |
 | `.agents/skills/backlog-refinement/` | Refinement skill |
 | `.agents/skills/backlog-process/` | Processing skill |
 | `terraform/azeroth/` | OpenTofu Proxmox configuration |
