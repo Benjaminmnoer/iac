@@ -154,7 +154,7 @@ Note: The k8s validation failures are real issues in the repository manifests th
 ### DEV-003 — Continuous integration
 
 - Status: BLOCKED
-- Depends on: INFRA-001
+- Depends on: INFRA-001, DEV-002
 
 #### Description
 
@@ -169,7 +169,7 @@ Implement relevant CI pipeline for this repo
 
 **User decision**: Keep dependency on INFRA-001 (self-hosted GitLab). Will use GitLab CI after git server is deployed.
 
-**Blocked reason**: Requires INFRA-001 (GitLab CE deployment) to be completed first.
+**Blocked reason**: Requires the GitLab CE deployment (INFRA-001) and manually executable test runner (DEV-002) on `master`.
 
 ---
 
@@ -256,25 +256,21 @@ Previous implementation in this repo was OneDev. Analyze and present options for
 
 ### INFRA-002a — Prometheus deployment
 
-- Status: NEEDS_REVIEW
-- Depends on: INFRA-004
-- Review reason: Prometheus now requires dynamically provisioned
-  TrueNAS iSCSI storage. The previous readiness assessment did not
-  account for this dependency, the existing local-path configuration
-  or PVC replacement requirements.
-- Implementation SHA: 567d1ff
-- PR: #17 https://github.com/Benjaminmnoer/iac/pull/17
+- Status: DONE
+- Depends on: None
+- Implementation SHA: 790eee8 (merged as bfbada0)
+- PR: #17 https://github.com/Benjaminmnoer/iac/pull/17 (MERGED)
+- Merged: 2026-12-20T21:14:47Z
 - Codex review comment: https://github.com/Benjaminmnoer/iac/pull/17#issuecomment-7887229045
 
 #### Description
 
 Deploy Prometheus for metrics collection across Kubernetes cluster, Talos nodes, Proxmox host, and applications.
 
-Use the existing Prometheus manifests as the starting point and
-configure persistent metrics storage through the `truenas-iscsi`
-StorageClass provided by INFRA-004.
+This entry tracks the original merged deployment configuration, which uses
+`local-path`. The later iSCSI requirement is tracked separately in INFRA-005.
+The merge is not a new verification of live metrics collection.
 
-Existing Prometheus metrics history should not be migrated. Preserve existing storage capacity and retention settings.
 #### Implementation
 
 **Created Files:**
@@ -306,22 +302,35 @@ Existing Prometheus metrics history should not be migrated. Preserve existing st
 - Proxmox node exporter configured
 - Application metrics scraping configured
 - Data retention appropriate for homelab
-- Prometheus requests a 10Gi ReadWriteOnce persistent volume using
-  the `truenas-iscsi` StorageClass.
+
+#### Evaluation history
+
+The later requirement for dynamically provisioned TrueNAS iSCSI storage was
+flagged for reassessment because it changes the storage class and requires PVC
+replacement. INFRA-005 now owns that change, including the dependency on
+INFRA-004, preservation of capacity and retention, and no metrics history migration.
 
 ---
 
 ### INFRA-002b — Grafana deployment
 
-- Status: IN_REVIEW
+- Status: FAILED
 - Depends on: None
-- Implementation SHA: 178570a
-- PR: #18 https://github.com/Benjaminmnoer/iac/pull/18
+- Implementation SHA: 35f37cd (merged as a1f2202)
+- PR: #18 https://github.com/Benjaminmnoer/iac/pull/18 (MERGED)
+- Merged: 2026-12-20T21:30:50Z
 - Codex review comment: https://github.com/Benjaminmnoer/iac/pull/18#issuecomment-7887270803
 
 #### Description
 
 Deploy Grafana for visualization and dashboards.
+
+#### Failure evidence
+
+The operator reported that Flux could not resolve chart `grafana` version
+`8.0.5` for HelmChart `grafana/grafana-grafana`. The merged manifests also
+lack the requested Gateway HTTPRoute and dashboards. INFRA-006 tracks
+recovery and completion of the original acceptance criteria.
 
 #### Implementation
 
@@ -405,7 +414,7 @@ Deploy Loki for log aggregation with Grafana integration.
 ### INFRA-002d — Alerting configuration
 
 - Status: IN_REVIEW
-- Depends on: INFRA-002a, INFRA-002b
+- Depends on: INFRA-006
 - Implementation SHA: 0e33c2a
 - PR: #20 https://github.com/Benjaminmnoer/iac/pull/20
 - Codex review comment: https://github.com/Benjaminmnoer/iac/pull/20#issuecomment-7887452750
@@ -413,6 +422,10 @@ Deploy Loki for log aggregation with Grafana integration.
 #### Description
 
 Configure alerting with Discord webhook integration or suggest better privacy-oriented alternatives.
+
+The Prometheus prerequisite is already on `master` via PR #17 (`INFRA-002a`).
+Alerting can use that deployment on `local-path` and does not wait for INFRA-005. The Grafana dependency is
+satisfied by the corrective task INFRA-006, not by the merged but failed PR #18.
 
 #### Implementation
 
@@ -450,24 +463,30 @@ Configure alerting with Discord webhook integration or suggest better privacy-or
 
 ---
 
-### INFRA-003 — Talos machine configuration in git
+### INFRA-003 — Document Talos machine configuration in Git
 
-- Status: READY
+- Status: NEEDS_REVIEW
 - Depends on: None
+- Review reason: Scope changed from importing the live configuration to documenting the methodology and rollout plan. The operator owns implementation in INFRA-007.
 
 #### Description
 
-Store Talos cluster machine configuration in git using Sidero Labs recommended method (talhelper). Keep secrets encrypted with SOPS.
+Document how to bring the existing Talos cluster under declarative management
+with talhelper and SOPS. The operator has the current configuration; do not
+collect it, generate real machine configs, or make live changes in this task.
 
 #### Acceptance criteria
 
-- talhelper configured for declarative Talos config generation
-- Machine configs stored in git under `talos/` directory
-- secrets.json encrypted with SOPS
-- Cluster configuration (cluster.yaml) stored in git
-- Documentation for bootstrap and upgrade workflows
+- The runbook explains how to inventory the current node roles, networking,
+  storage and Talos versions and map them into talhelper inputs under `talos/`.
+- The runbook identifies what is safe to track, how to protect secret inputs
+  with SOPS, and how to keep plaintext secrets and sensitive generated output
+  out of Git and logs.
+- The runbook describes offline generation and review, bootstrap, upgrades,
+  staged rollout and rollback. Any examples use synthetic data.
+- No production machine configuration is imported, generated or applied.
 
-#### Evaluation
+#### Evaluation history
 
 **User decision**: Use Sidero Labs built-in method (talhelper is the recommended tool for declarative Talos config).
 
@@ -481,21 +500,32 @@ Store Talos cluster machine configuration in git using Sidero Labs recommended m
 
 ### BCK-001 — Backup solution for Postgres
 
-- Status: READY
+- Status: NEEDS_REVIEW
 - Depends on: None
+- Review reason: Require both whole-cluster point-in-time recovery and per-database exports, with agreed retention and a separate operator-run restore test.
 
 #### Description
 
-CNPG must create regular backups to TrueNAS. Three databases need backup: harbor, onedev, vaultwarden (defined in `infrastructure/config/postgres/databases.yaml`). Suggest and implement best protocol for TrueNAS integration. Backup testing strategy must also be described.
+Back up the shared CNPG cluster to TrueNAS. Support whole-cluster recovery to
+an isolated instance with physical backups and WAL archiving, and independent
+recovery of Harbor, OneDev and Vaultwarden with logical dumps stored outside
+the cluster. Recommend the TrueNAS integration. If supporting both adds
+substantial operational complexity, document the trade-off for operator review
+rather than silently dropping a recovery path.
 
 #### Acceptance criteria
 
-- Backup configuration implemented with recommended TrueNAS protocol
-- Automated backups running per CNPG backup schedules
-- Restore procedures documented and verified functional
-- Backup retention policy defined
+- Configure scheduled physical backups and WAL archiving with a seven-day
+  point-in-time recovery window.
+- Configure daily `pg_dump` exports for all three databases, stored on TrueNAS
+  and retained for 14 days.
+- Document operator-run restore drills for recovery to an isolated cluster and
+  for restoring one database without rolling back or disrupting the others.
+- Automated static checks cover both configured backup paths, schedules and
+  retention. Live backup execution and successful restores are verified by the
+  operator, not inferred from static checks.
 
-#### Evaluation
+#### Evaluation history
 
 **TrueNAS protocol recommendations**:
 - **Option 1 (Recommended)**: S3-compatible storage via MinIO on TrueNAS - CNPG has native S3 support
@@ -508,23 +538,28 @@ CNPG must create regular backups to TrueNAS. Three databases need backup: harbor
 
 ### APP-001 — Implement media stack
 
-- Status: READY
+- Status: NEEDS_REVIEW
 - Depends on: None
+- Review reason: The operator selected Sonarr, Radarr, qBittorrent and SABnzbd; Lidarr and Readarr are out of scope.
 
 #### Description
 
-Implement the arr stack and relevant downloaders by following the guide from https://trash-guides.info/. The entire stack should be contained in a namespace called `media`. Download target is on TrueNAS. Suggest best protocol for this.
+Configure Sonarr, Radarr, qBittorrent and SABnzbd via Flux, following applicable
+[TRaSH Guides](https://trash-guides.info/) storage and path guidance. Use the
+`media` namespace and TrueNAS as the download target. NFS is the recommended
+starting point; TrueNAS share setup is operator-managed.
 
 #### Acceptance criteria
 
-- Arr stack deployed (Sonarr, Radarr, Lidarr, Readarr as applicable)
-- Download client deployed (qBittorrent or similar)
-- All services in `media` namespace
-- TrueNAS storage mounted with recommended protocol
-- HTTPRoute configured for web access
-- Follow trash-guides.info best practices
+- Flux manifests include exactly the four selected services in `media` and
+  configure their web access through the Gateway via HTTPRoutes.
+- The manifests and operator instructions describe the TrueNAS share and
+  container paths for downloads and library imports. Configured paths and mount
+  layout are checked statically; actual share access and import behavior are
+  operator checks.
+- Lidarr, Readarr and automated TrueNAS setup are out of scope.
 
-#### Evaluation
+#### Evaluation history
 
 **TrueNAS storage protocol recommendation**: NFS (best performance for media serving, well-supported by arr apps in containers)
 
@@ -539,22 +574,30 @@ Implement the arr stack and relevant downloaders by following the guide from htt
 
 ### APP-002 — Home assistant in k8s
 
-- Status: READY
+- Status: NEEDS_REVIEW
 - Depends on: None
+- Review reason: Keep the existing ZHA integration and coordinator, with no other HAOS add-on migrations. Separate Flux configuration and the runbook from the operator-led data and USB cutover.
 
 #### Description
 
-HAOS is currently hosted in azeroth proxmox. Move to jaina Talos node with ZigBee connector (Sonoff Gateway ZigBee 3.0 USB). Suggest migration method and implement FluxCD structure in `apps/homeassistant/`. Migrate existing data from Proxmox VM.
+Prepare Home Assistant Container on the jaina Talos node in
+`apps/homeassistant/`, replacing the HAOS VM on azeroth only after an
+operator-led cutover. Keep built-in ZHA and the existing Sonoff Zigbee USB
+coordinator. Zigbee2MQTT and migration of other add-ons are out of scope.
 
 #### Acceptance criteria
 
-- Home Assistant Container deployed in K8s (not HAOS)
-- Sonoff ZigBee USB device passthrough configured
-- Existing configuration migrated from Proxmox VM
-- HTTPRoute configured for access
-- Persistent storage for configurations and media
+- Flux manifests define Home Assistant Container, Gateway HTTPRoute, and
+  persistent storage for configuration and media.
+- The manifests and runbook explain node placement and least-privilege access
+  to the existing coordinator using a stable device identifier.
+- The runbook covers backing up and restoring existing configuration and ZHA
+  state, moving the coordinator so only one instance owns it at a time,
+  operator verification, and rollback to the HAOS VM without deleting it.
+- Static checks cover the manifests. The operator performs and verifies the
+  data migration, USB cutover, and ZHA operation separately.
 
-#### Evaluation
+#### Evaluation history
 
 **Migration considerations**:
 - HA Container loses add-on ecosystem - need alternatives for Z-wave JS, Samba share, etc.
@@ -569,23 +612,30 @@ HAOS is currently hosted in azeroth proxmox. Move to jaina Talos node with ZigBe
 
 ---
 
-### MISC-001 — API configuration automation
+### MISC-001 — Pilot API configuration automation with Harbor
 
-- Status: READY
+- Status: NEEDS_REVIEW
 - Depends on: None
+- Review reason: Pilot the pattern with one operator-run Harbor Ansible playbook; TrueNAS and Home Assistant are separate follow-ups.
 
 #### Description
 
-Multiple elements of the homelab (Harbor, TrueNAS, Home Assistant, etc.) are only configurable through API and not through declarative K8s resources. Investigate a shared method to run these configurations after services are provisioned. Ansible is already being used and might be the obvious solution for these API calls.
+Use one operator-run Ansible playbook to configure Harbor projects and quotas
+through the Harbor API after Harbor is provisioned. Document a repeatable
+one-playbook-per-service pattern. Flux and Helm hooks do not invoke the
+playbook; the operator supplies least-privilege credentials through the
+approved secret-handling workflow without exposing them in Git or logs.
 
 #### Acceptance criteria
 
-- Shared automation method documented
-- Ansible playbooks created for: Harbor projects/quota, TrueNAS datasets/shares, Home Assistant API config
-- Integration point with FluxCD defined (Helm hooks? External tool?)
-- Credential storage via SOPS secrets
+- One Harbor playbook declares the desired projects and quotas and documents
+  its inputs, credential handling, invocation, and expected idempotence.
+- Ansible syntax and production lint checks pass. Offline tests cover
+  reconciliation decisions without calling a live Harbor API.
+- No TrueNAS, Home Assistant, robot-account or Flux hook automation is added in
+  this task.
 
-#### Evaluation
+#### Evaluation history
 
 **Recommended approach**: Ansible playbooks triggered via:
 1. Helm hooks (post-install/upgrade) for simple configs
@@ -601,8 +651,9 @@ Multiple elements of the homelab (Harbor, TrueNAS, Home Assistant, etc.) are onl
 
 ### INFRA-004 — TrueNAS iSCSI storage provisioning
 
-- Status: READY
+- Status: NEEDS_REVIEW
 - Depends on: None
+- Review reason: The operator confirmed the installed versions; a current evaluation must substantiate driver compatibility and feature support for that baseline.
 
 #### Description
 
@@ -613,8 +664,9 @@ Provide a dedicated, non-default `truenas-iscsi` StorageClass for
 persistent application data, initially intended for Prometheus and
 future applications such as Immich.
 
-Select a maintained CSI driver compatible with the installed TrueNAS
-and Talos versions and the requirements below.
+Select a maintained CSI driver compatible with the operator-confirmed
+TrueNAS SCALE `25.04.2.6` and Talos `1.14.7` versions and the requirements
+below.
 
 Manage Kubernetes-side resources through FluxCD, following the existing
 infrastructure/controllers and infrastructure/config structure.
@@ -678,12 +730,134 @@ simultaneous multi-node writes are outside the scope of this task.
 
 Provide a disposable Dev Talos Cluster so an operator can verify that the full stack reconciles from a candidate Git branch before merging changes to production. Run the cluster on a Linux x86-64 workstation using `talosctl cluster create` with the Docker provisioner. Use a single node unless a required component needs more. If Docker cannot support a required component, surface that as a blocker rather than switching to VMs or omitting the component.
 
-Use a separate Flux sync path and read-only Git access. Keep production Flux configuration unchanged and do not use production credentials, data, or service endpoints. Use a Docker-hosted SMB share for compatible workloads and disposable Docker-backed local storage where needed, including for PostgreSQL. Reproducing the production `local-path` or iSCSI setup is out of scope.
+Deliver the dev environment and staged Flux layout change in one PR. Add
+`./clusters/dev` for the separate dev sync and prepare `./clusters/prod` for
+production. Keep `./cluster` working against the same production workloads
+until the operator changes the running production Flux path. Removal of the
+compatibility path after a verified cutover is out of scope.
+
+Use read-only Git access and do not use production credentials, data, or
+service endpoints for dev. Use a Docker-hosted SMB share for compatible
+workloads and disposable Docker-backed local storage where needed, including
+for PostgreSQL. Reproducing the production `local-path` or iSCSI setup in dev
+is out of scope.
 
 #### Acceptance criteria
 
 - An operator runbook documents how to create the cluster, select a candidate branch, verify reconciliation, and tear down the cluster and its disposable storage.
 - The dev sync path includes the current infrastructure controllers and configuration, Gateway and HTTPRoutes with dev-only settings, and all four current apps: Podinfo, Harbor, Vaultwarden, and Actual Budget.
 - The verification procedure passes only when Flux reports that the dev source fetched the intended candidate revision, the in-scope Kustomizations applied that revision and are `Ready`, and the in-scope HelmReleases are `Ready`. A stale revision or non-Ready resource does not count as a pass.
-- Automated static checks verify that the dev sync configuration is separate from production and cannot fall back to the production sync target. Production manifests and sync settings remain unchanged.
+- Automated static checks verify that the dev sync cannot fall back to either production path or use production-only settings. Check that the old and new production paths resolve to equivalent production workloads and that `./cluster` remains usable before cutover.
+- The runbook describes the operator-led production Flux path switch, the expected revision and readiness checks, and rollback to `./cluster`. The PR and dev verification do not change the running production cluster.
 - Runtime verification is manual and outside CI. No separate app, ingress, DNS, TLS, database, or storage smoke tests are required.
+
+---
+
+### INFRA-005 — Move Prometheus metrics storage to TrueNAS iSCSI
+
+- Status: NEW
+- Depends on: INFRA-004
+
+#### Description
+
+Update the existing Prometheus deployment from `local-path` to the
+`truenas-iscsi` StorageClass. Do not migrate existing metrics history. Preserve
+capacity and retention. The dependency must be satisfied on `master` before
+this task can proceed.
+
+#### Acceptance criteria
+
+- The Prometheus volume claim template requests `10Gi`, `ReadWriteOnce`, and
+  the `truenas-iscsi` StorageClass. Retention remains `15d` and `5GB`.
+- Document operator-led PVC replacement, the expected loss of access to old
+  metrics history after cutover, verification, and rollback. Do not silently
+  delete the old PVC or migrate its data.
+- Automated static checks cover the claim and retention settings; actual
+  storage cutover and validation are operator-run.
+
+---
+
+### INFRA-006 — Restore and complete Grafana deployment
+
+- Status: NEW
+- Depends on: None
+
+#### Description
+
+Correct the chart resolution failure recorded in INFRA-002b and complete the
+original Grafana acceptance criteria in one PR. Use the Prometheus deployment
+already on `master` via PR #17 (INFRA-002a), without waiting for INFRA-005.
+
+#### Acceptance criteria
+
+- The Grafana HelmRelease pins a version available from its configured Helm
+  repository. Verify static chart resolution and rendering; document how the
+  operator confirms that the HelmRelease reconciles and reports `Ready`.
+- Grafana has a Prometheus datasource and an HTTPRoute attached to the cluster
+  Gateway.
+- Grafana provisions dashboards for Kubernetes, Talos nodes, Proxmox and
+  applications. Document metric prerequisites and how the operator checks
+  that each dashboard receives data.
+- Static tests check the relevant Flux wiring, chart values, datasource,
+  route and dashboards. No live changes are made during implementation.
+
+---
+
+### INFRA-007 — Import and roll out Talos machine configuration
+
+- Status: NEW
+- Depends on: INFRA-003
+
+#### Description
+
+Operator-managed follow-up. Use the methodology in INFRA-003 and the
+operator-held baseline to bring the existing cluster under declarative
+management. Do not assign this task to an implementation worker.
+
+#### Acceptance criteria
+
+- The operator reviews generated config against the existing cluster and
+  commits only the intended declarative inputs and encrypted secrets.
+- The operator owns rollout, verification and rollback using the runbook.
+
+---
+
+### MISC-002 — Automate TrueNAS dataset and share configuration
+
+- Status: NEW
+- Depends on: MISC-001
+
+#### Description
+
+Follow the Harbor pilot with a separate operator-run Ansible playbook for
+TrueNAS dataset and share configuration. The operator must identify the
+managed datasets, share types and policies before implementation. This is not
+required for the manual TrueNAS setup in INFRA-004.
+
+#### Acceptance criteria
+
+- One TrueNAS playbook handles only the operator-approved dataset and share
+  scope, with documented permissions and credential handling.
+- Syntax, production lint and offline reconciliation tests run without
+  changing a live TrueNAS system.
+
+---
+
+### MISC-003 — Automate approved Home Assistant API settings
+
+- Status: NEW
+- Depends on: MISC-001
+
+#### Description
+
+Follow the Harbor pilot with a separate operator-run Ansible playbook for Home
+Assistant API configuration. The operator must name the settings to manage
+before implementation. Home Assistant migration and ZHA are separate from
+this task.
+
+#### Acceptance criteria
+
+- One Home Assistant playbook handles only the operator-approved API settings,
+  with documented permissions and credential handling.
+- Syntax, production lint and offline reconciliation tests run without
+  changing a live Home Assistant instance.
