@@ -494,3 +494,24 @@ simultaneous multi-node writes are outside the scope of this task.
 - Runtime verification is documented separately from automated static
   validation and does not require live infrastructure access during
   implementation.
+
+---
+
+### DEV-005 — Dev Talos Cluster for Flux verification
+
+- Status: NEW
+- Depends on: None
+
+#### Description
+
+Provide a disposable Dev Talos Cluster so an operator can verify that the full stack reconciles from a candidate Git branch before merging changes to production. Run the cluster on a Linux x86-64 workstation using `talosctl cluster create` with the Docker provisioner. Use a single node unless a required component needs more. If Docker cannot support a required component, surface that as a blocker rather than switching to VMs or omitting the component.
+
+Use a separate Flux sync path and read-only Git access. Keep production Flux configuration unchanged and do not use production credentials, data, or service endpoints. Use a Docker-hosted SMB share for compatible workloads and disposable Docker-backed local storage where needed, including for PostgreSQL. Reproducing the production `local-path` or iSCSI setup is out of scope.
+
+#### Acceptance criteria
+
+- An operator runbook documents how to create the cluster, select a candidate branch, verify reconciliation, and tear down the cluster and its disposable storage.
+- The dev sync path includes the current infrastructure controllers and configuration, Gateway and HTTPRoutes with dev-only settings, and all four current apps: Podinfo, Harbor, Vaultwarden, and Actual Budget.
+- The verification procedure passes only when Flux reports that the dev source fetched the intended candidate revision, the in-scope Kustomizations applied that revision and are `Ready`, and the in-scope HelmReleases are `Ready`. A stale revision or non-Ready resource does not count as a pass.
+- Automated static checks verify that the dev sync configuration is separate from production and cannot fall back to the production sync target. Production manifests and sync settings remain unchanged.
+- Runtime verification is manual and outside CI. No separate app, ingress, DNS, TLS, database, or storage smoke tests are required.

@@ -69,6 +69,9 @@ Bare metal host (`azeroth`) running Proxmox VE. Managed via OpenTofu `bpg/proxmo
 ### TalosCluster
 Kubernetes control plane nodes running Talos OS (`jaina`). Declarative configuration managed via `talhelper`. Workload orchestrated by FluxCD.
 
+**Dev Talos Cluster**:
+A Talos Kubernetes cluster isolated from the production **TalosCluster**, used for **RuntimeValidation** before changes reach production.
+
 ### TrueNAS
 Storage system providing block and file services (ZFS datastore, NFS/SMB shares). Used for persistent volumes, backups, and media storage.
 
