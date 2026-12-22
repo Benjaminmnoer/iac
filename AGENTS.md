@@ -2,16 +2,23 @@
 
 ## Scope
 
-Infrastructure-as-code for a homelab: OpenTofu provisioning, Ansible configuration, Talos on bare metal, FluxCD based GitOps. 
+Infrastructure-as-code for a homelab: OpenTofu provisioning, Ansible configuration, Talos on bare metal, FluxCD-based GitOps.
 
 **Security**: See `SECURITY.md` for security policy and personal baseline standards.
+
+## Operational boundaries
+
+- Code changes and static validation only. Never apply, deploy or destroy infrastructure, run Ansible playbooks against hosts or operate on a live cluster.
+- Git is the source of truth; FluxCD handles cluster deployment. Local validation does not establish runtime state.
+- Never decrypt existing SOPS secrets. Check encryption markers (`sops:` and `ENC[AES256_GCM`) without reading or printing secret values.
+- Never expose credentials in prompts, generated reports, logs, commits or PRs. Redact sensitive command output.
 
 ---
 ## Development guidelines
 
 - **Explore first** - Understand the codebase and architecture before suggesting edits.
 - **Plan before implementation** - For complex tasks, approve plan before starting.
-- **Follow existing patterns** - See Patterns section for repository structure conventions.
+- **Follow existing patterns** - Keep each commit scoped to one concern. Avoid unrelated refactoring.
 - **Prefer existing dependencies** - Always ask user for confirmation if new dependencies are added.
 - **Maintain backward compatibility** - Where feasible, allow zero-downtime transitions; at minimum assume data is important unless otherwise instructed.
 - **Ask questions vs infer**: Request user decisions for product requirements; infer technical implementation details when reasonable.
@@ -24,8 +31,8 @@ Infrastructure-as-code for a homelab: OpenTofu provisioning, Ansible configurati
 - Infrastructure components are split into two folders: controllers & config
    - controllers is meant to be the base deployment of the infrastructure components
    - config is adding the configuration that makes the component useful for the rest of the cluster
-- Apps are usually selfcontained in a signle folder: `apps/<app>/`
-   - Common ressources: HelmRelease and HTTPRoute attached to single cluster gatewy
+- Apps are usually self-contained in a single folder: `apps/<app>/`
+   - Common resources: HelmRelease and HTTPRoute attached to the cluster gateway
 - Flux syncs via Kustomizations in `cluster/` — check dependencies and `dependsOn` order
 
 ### Encrypting Secrets
@@ -62,9 +69,11 @@ Run the scripts directly from the repository root:
 ./tests/validate-kubernetes.sh cluster
 ```
 
+For agent workflow changes, also run `./tests/backlog-skills.test.sh` and `./tests/run-worker.test.sh`.
+
 Report skipped or unavailable checks separately, even if a script exits successfully.
 
---- 
+---
 ## Git conventions
 
 - Default branch: master
@@ -76,11 +85,7 @@ Report skipped or unavailable checks separately, even if a script exits successf
 ---
 ## Domain Model
 
-For domain terminology and concept definitions, consult `GLOSSARY.md`. Use canonical terms consistently:
-- **BacklogDocument** (TODO.md) — Task queue with lifecycle states
-- **ReadyTask** — Tasks with status READY in committed BacklogDocument
-- **FrozenBase** — Base commit for task branches
-- See `GLOSSARY.md` for complete terminology.
+Use the canonical terms in `GLOSSARY.md`. Follow `docs/backlog-workflow.md` for backlog operations.
 
 ---
 ## Code review guidelines

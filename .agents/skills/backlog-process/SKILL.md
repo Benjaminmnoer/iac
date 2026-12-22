@@ -22,7 +22,7 @@ Read and follow **Coordination protocol** in `docs/backlog-workflow.md` before d
 
 ### 1.2 Check for Active Sessions
 
-After fetching, inventory local and remote refs and all worktrees. For each distinct session and task ID, query the exact same-repository head across all states:
+After fetching, inventory local and remote refs, worktrees, recorded task PRs and PR heads from the coordination protocol, including deleted branches. For each distinct session and task ID, query the exact same-repository head across all states:
 
 ```bash
 git -C "$repo" for-each-ref --format='%(refname)' refs/heads/backlog/ refs/remotes/origin/backlog/ refs/heads/agent/ refs/remotes/origin/agent/
@@ -116,7 +116,7 @@ git -C "$coordination_worktree" diff --cached
 git -C "$coordination_worktree" commit -m "backlog: $taskId $transition" -- TODO.md
 ```
 
-Before first delegation, complete section 2 and checkpoint `IN_PROGRESS`, starting SHA, session ID and attempt 1. On resume recover the attempt count and existing work, not a fresh allowance. Recheck compatibility before launching.
+Update the task's `- Status:` field on each transition; record evidence under `#### Implementation`. Before first delegation, complete section 2 and checkpoint `IN_PROGRESS`, starting SHA, session ID and attempt 1. On resume recover the attempt count and existing work, not a fresh allowance. Recheck compatibility before launching.
 
 ---
 
@@ -135,8 +135,8 @@ git -C "$repo" worktree add -b "agent/$taskId" "$task_worktree" "$baseCommit"
 
 **Reuse if exists**: If interrupted, reuse attributed branch/worktree rather than creating another:
 - Branch at recorded base without worktree: attach without `-b` (verify path unused)
-- Clean uncommitted branch in later session: can fast-forward to new frozen base only if no task commits
-- Earlier worktree with edits: ask user to reconcile, don't discard or duplicate
+- Same session and recorded base: preserve unfinished edits and verify progress before resuming
+- Different session or unexplained edits: ask the user to reconcile, don't change the base or duplicate work
 
 ### 4.2 Prepare Assignment Document
 
@@ -233,7 +233,7 @@ Document results:
 ```markdown
 #### Implementation
 
-**Status**: complete / incomplete / blocked
+**Verification**: complete / incomplete / blocked
 
 **Changes**:
 - <file>: <what changed and why>
@@ -483,9 +483,9 @@ Results:
 Backlog PR: <URL or "not created">
 
 Next steps:
-1. Review and merge task PRs
-2. Address failed tasks and explicitly authorize any retries
-3. Run /skill:backlog-refinement for next evaluation cycle
+1. Review task PRs and the separate processing backlog PR before merging
+2. Run /skill:backlog-process again to reconcile merged or closed PRs
+3. Address failed tasks and explicitly authorize any retries
 ```
 
 ---
@@ -494,7 +494,7 @@ Next steps:
 
 - **Per-task eligibility**: Start only evaluated `READY` entries from `origin/master`. Leave skipped entries unchanged.
 - **Sequential processing**: One task at a time, full lifecycle before next
-- **No stacked PRs**: Each task branches from FrozenBase (or re-evaluated compatible base)
+- **No stacked PRs**: Each new task branches from the session's FrozenBase
 - **Worker isolation**: Workers implement only; coordinator verifies, commits, publishes
 - **Never touch master directly**: All changes through task PRs and backlog PR
 

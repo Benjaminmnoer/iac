@@ -4,8 +4,7 @@ set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
-for phase in refinement process; do
-    skill=".agents/skills/backlog-$phase/SKILL.md"
+for skill in .agents/skills/backlog-{refinement,process}/SKILL.md docs/backlog-workflow.md; do
     commands=$(awk '
         /^[[:space:]]*```bash$/ { code = 1; next }
         /^[[:space:]]*```$/ { code = 0 }
@@ -20,6 +19,21 @@ for phase in refinement process; do
         fi
     }
 
+    # gh api defaults to POST with -f, and the GitHub head filter is an exact match.
+    if grep '^gh api ' <<< "$commands" | grep -vF ' --method GET ' ||
+       grep -E '^gh api .*head=.*\*' <<< "$commands"; then
+        printf '%s: unsafe GitHub lookup\n' "$skill" >&2
+        exit 1
+    fi
+
+    if [[ $skill == docs/backlog-workflow.md ]]; then
+        # Open PRs and merged task PRs can outlive their Git refs.
+        require_command 'gh api --paginate --method GET "repos/$slug/pulls" -f state=all'
+        require_command 'startswith("backlog/")'
+        require_command 'startswith("agent/")'
+        continue
+    fi
+
     require_command 'for-each-ref'
     require_command 'refs/heads/backlog/'
     require_command 'refs/remotes/origin/backlog/'
@@ -30,19 +44,12 @@ for phase in refinement process; do
     require_command 'git -C "$coordination_worktree" push origin "refs/heads/backlog/$sessionId:refs/heads/backlog/$sessionId"'
     require_command 'gh api --paginate --method GET "repos/$slug/pulls" -f head="$owner:backlog/$sessionId" -f state=all'
     require_command 'gh pr create --repo "$slug" --base master --head "backlog/$sessionId"'
-    if [[ $phase == process ]]; then
+    if [[ $skill == .agents/skills/backlog-process/SKILL.md ]]; then
         require_command 'gh api --paginate --method GET "repos/$slug/pulls" -f head="$owner:agent/$taskId" -f state=all'
         require_command 'gh api --paginate --method GET "repos/$slug/issues/$prNumber/comments"'
         require_command 'gh pr create --repo "$slug" --base master --head "agent/$taskId"'
         require_command 'git -C "$coordination_worktree" add -- TODO.md docs/TODO-archive.md'
         require_command 'worktree add -b "agent/$taskId" "$task_worktree" "$baseCommit"'
-    fi
-
-    # gh api defaults to POST with -f, and the GitHub head filter is an exact match.
-    if grep '^gh api ' <<< "$commands" | grep -vF ' --method GET ' ||
-       grep -E '^gh api .*head=.*\*' <<< "$commands"; then
-        printf '%s: unsafe GitHub lookup\n' "$skill" >&2
-        exit 1
     fi
 
     # The caller may have master or an unrelated feature branch checked out.

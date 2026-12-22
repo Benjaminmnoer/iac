@@ -3,11 +3,6 @@
 ## Scope
 This repository holds infrastructure-as-code, and notes for a personal homelabâ€”not a released software product. Security controls below are personal baseline standards rather than a formal SLA.
 
----
-## Related Documents
-- **Development practices**: See `AGENTS.md` for development security guidelines and code review requirements.
-- **Domain terminology**: See `GLOSSARY.md` for concept definitions.
-
 ## Secrets & Git Hygiene
 - Never commit `.env`, private keys, SSH configs, or backup archives (`.tar.gz`, `.sql`); keep `.env.example` with variable names only.
 - Generate credentials with a CSPRNG (e.g., `openssl rand`) and encrypt with SOPS (config: `cluster/.sops.yaml`, public key: `cluster/.sops.pub.asc`) or store in Vaultwarden.
@@ -28,7 +23,7 @@ This repository holds infrastructure-as-code, and notes for a personal homelabâ€
 
 ---
 ## Automated Security Scanning
-Infrastructure code scanned with tfsec and checkov during development workflow for credential exposure, security misconfigurations, and compliance violations.
+Use tfsec and Checkov during development to check infrastructure code for exposed credentials and misconfigurations. Report any skipped scans.
 
 ---
 ## Reporting Issues in This Repo

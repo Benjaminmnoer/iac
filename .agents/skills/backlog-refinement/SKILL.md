@@ -85,7 +85,7 @@ Use these statuses:
 
 **Reassessment:** For `NEEDS_REVIEW`, read the review reason and compare the changed requirements with the prior findings. Repeat all seven checks, including effects on dependent tasks. If reassessment is incomplete, retain `NEEDS_REVIEW` and explain what remains. On completion, move superseded findings and the review reason to `#### Evaluation history`. Keep a single current `#### Evaluation` with the new evidence and all still-applicable user decisions.
 
-Only refinement can assign or restore `READY`. After evaluating `NEW` or `NEEDS_REVIEW`, choose `READY`, `NEEDS_CLARIFICATION`, `NEEDS_BREAKDOWN` or `BLOCKED` based on current evidence, never the previous status. Cosmetic edits alone do not invalidate an evaluation.
+Only refinement can assign or restore `READY`. Update the task's `- Status:` field, not just its evaluation text. After evaluating `NEW` or `NEEDS_REVIEW`, choose `READY`, `NEEDS_CLARIFICATION`, `NEEDS_BREAKDOWN` or `BLOCKED` based on current evidence, never the previous status. Cosmetic edits alone do not invalidate an evaluation.
 
 **Dependency resolution**: Treat missing, cyclic, `NEW` or `NEEDS_REVIEW` dependencies as blockers for dependent tasks only. Verify required changes in fetched `master` (including squash merges); an open PR is not enough. No stacked PRs.
 
@@ -109,7 +109,7 @@ Use this format for the current evaluation of each assessed task:
 
 ## 3. Commit Evaluation Results
 
-If no tasks are `READY`, go directly to section 5.1 **before** committing or publishing. Otherwise include any outstanding `NEEDS_REVIEW` entries and their reasons in the checkpoint, PR and summary.
+Count only valid tasks with a current evaluation as `READY`. If none qualify, go directly to section 5.1 **before** committing or publishing. If the merged backlog already matches the evaluation and there is no session to resume, report that no PR is needed and stop. Otherwise include any outstanding `NEEDS_REVIEW` entries and their reasons in the checkpoint, PR and summary.
 
 ### 3.1 Checkpoint During Evaluation
 
@@ -228,20 +228,18 @@ If evaluation finds **no tasks with status READY**, including when reassessments
 
 1. **Present findings interactively**:
    ```
-   📋 Backlog Refinement Complete
-   
-   No READY tasks found. All tasks require attention:
-   
+   Backlog refinement complete. No READY tasks found.
+
    • NEEDS_REVIEW (<count>): [list task IDs and remaining checks]
    • BLOCKED (<count>): [list task IDs and blockers]
    • NEEDS_CLARIFICATION (<count>): [list questions needed]
    • NEEDS_BREAKDOWN (<count>): [list proposed decompositions]
-   
+
    Please resolve these items before proceeding:
    1. Answer clarification questions
    2. Approve breakdown proposals or adjust scope
    3. Unblock dependencies
-   
+
    After resolving these items, re-run /skill:backlog-refinement to reassess readiness.
    ```
 
@@ -264,7 +262,7 @@ If some tasks are READY but others need work:
 ### 6.1 Final Verification
 
 Before concluding:
-1. Re-fetch `origin/master` and verify it hasn't moved significantly from FrozenBase
+1. Re-fetch `origin/master` and report any upstream edits that invalidate the evaluation
 2. Confirm coordination branch is pushed and PR exists (if applicable)
 3. Verify no uncommitted changes in original checkout
 
@@ -283,15 +281,14 @@ Status breakdown:
 • READY: <count> → candidates for backlog-process after merge
 • NEEDS_REVIEW: <count> (IDs and reasons)
 • BLOCKED: <count>
-• NEEDS_CLARIFICATION: <count>  
+• NEEDS_CLARIFICATION: <count>
 • NEEDS_BREAKDOWN: <count>
 
 PR created: <URL> (or "No PR created - RefinementOnly scenario")
 
 Next steps:
-1. Review and merge backlog PR
-2. Run /skill:backlog-process to implement READY tasks
-3. Address non-READY tasks before next refinement session
+- If published, review and merge the backlog PR before running /skill:backlog-process.
+- Otherwise resolve outstanding questions and re-run /skill:backlog-refinement.
 ```
 
 ### 6.3 Worktree Cleanup

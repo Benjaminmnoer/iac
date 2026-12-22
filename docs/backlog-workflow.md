@@ -6,7 +6,7 @@ Start with `/skill:backlog-add` to discuss an idea. A clear, self-contained chan
 | --- | --- | --- |
 | 1. Capture | `/skill:backlog-add [idea]` | Approved edits on your current branch, left uncommitted |
 | 2. Refine | `/skill:backlog-refinement` | Evaluation of the merged backlog and a reviewable backlog PR when work is ready |
-| 3. Process | `/skill:backlog-process` | Implementation PRs for eligible tasks on `origin/master` |
+| 3. Process | `/skill:backlog-process` | Task PRs for eligible work on `origin/master` and a separate tracking PR |
 
 Nothing automatically starts the next stage. Merge captured tasks before refining them, and merge their evaluations before processing them. Unrelated new work does not invalidate an existing evaluation.
 
@@ -57,7 +57,7 @@ Nothing automatically starts the next stage. Merge captured tasks before refinin
 
 #### Worker Agent
 - **Owns**: Task implementation and testing in isolated worktree
-- **Never**: Reads/modifies `TODO.md`, stages/commits changes, interacts with Git remotes or GitHub
+- **Never**: Reads or changes the backlog or archive, stages or commits changes, interacts with remotes or GitHub, decrypts secrets or performs live infrastructure operations
 - **Spawned by**: Process skill via `run-worker.sh`
 
 ## Coordination protocol
@@ -76,12 +76,12 @@ $repo.backlog-worktrees/
 ### Discover sessions before writing
 
 1. Set `repo` to the canonical original checkout root. Check staged, unstaged and untracked files; stop if dirty. Derive `owner` and `slug` (`owner/repo`) from `origin`. Verify GitHub's default branch is `master`. Scope every `gh` call by API path or `--repo`. Stop on any failed or incomplete session lookup.
-2. Fetch `master`, `backlog/*` and `agent/*` from `origin`. Compare remote-tracking refs to live heads; a cached ref alone is not proof of a remote branch. Include registered worktrees and same-repository backlog PRs even when a branch was deleted. Use `--method GET` explicitly for API reads (`-f` otherwise selects POST). Never use a wildcard in GitHub's `head` parameter.
+2. Fetch `master`, `backlog/*` and `agent/*` from `origin`. Compare remote-tracking refs to live heads; a cached ref alone is not proof of a remote branch. Include registered worktrees and same-repository backlog PRs even when a branch was deleted. Processing also needs task PRs whose branches no longer exist. Ignore unrelated forks and never adopt a PR with unknown ownership. Use `--method GET` explicitly for API reads (`-f` otherwise selects POST). Never use a wildcard in GitHub's `head` parameter.
 
    ```bash
    git -C "$repo" fetch origin 'refs/heads/master:refs/remotes/origin/master' 'refs/heads/backlog/*:refs/remotes/origin/backlog/*' 'refs/heads/agent/*:refs/remotes/origin/agent/*'
    git -C "$repo" ls-remote --heads origin master 'backlog/*' 'agent/*'
-   gh api --paginate --method GET "repos/$slug/pulls" -f state=all --jq '.[] | select(.head.ref | startswith("backlog/")) | [.head.repo.full_name, .head.ref, .number]'
+   gh api --paginate --method GET "repos/$slug/pulls" -f state=all --jq '.[] | select(.head.ref | startswith("backlog/") or startswith("agent/")) | [.head.repo.full_name, .head.ref, .number]'
    ```
 
 3. Use the skill's exact-head lookup for each distinct candidate. Verify head repository, branch, SHA and base before adopting a PR. An open PR is active even with a clean worktree. A branch without a PR, a dirty coordination worktree or unpublished commits also require recovery. A merged session is historical only when all remaining heads are accounted for by its final PR head and the worktree is clean, including after a squash merge. Do not rely on ancestry from `master` alone.
@@ -111,32 +111,34 @@ graph TD
 
     subgraph "2. Refine"
         A[Start /skill:backlog-refinement] --> B[Fetch origin/master]
-        B --> C[Create coordination worktree]
-        C --> D[Read TODO.md + AGENTS.md]
-        D --> E[Evaluate ALL tasks]
-        E --> F{READY tasks exist?}
-        F -->|Yes| G[Commit TODO.md evaluation]
-        F -->|No| H[Interactive mode: ask user]
+        B --> C[Discover or resume refinement session]
+        C --> D[Evaluate the fetched backlog]
+        D --> F{READY tasks exist?}
+        F -->|Yes| G[Checkpoint changes in refinement worktree]
+        F -->|No| H[Ask user and stop without a PR]
         G --> I[Push backlog branch]
         I --> J[Create backlog PR]
     end
-    
-    J --> K[User reviews & merges]
-    
+
+    J --> K[User reviews and merges]
+
     subgraph "3. Process"
         K --> L[Start /skill:backlog-process]
-        L --> M[Read TODO.md from fetched master]
+        L --> M[Read fetched backlog and reconcile existing PRs]
         M --> N[Check evaluation and dependencies per task]
-        N --> O[For each eligible READY task]
+        N --> O[Checkpoint each eligible task in the processing worktree]
         O --> P[Create task worktree]
         P --> Q[Run worker via run-worker.sh]
         Q --> R[Verify worker output]
         R --> S{Passes?}
         S -->|Yes| T[Commit + Push branch]
-        S -->|No| U[Correction pass or FAIL]
-        T --> V[Create/update PR]
-        V --> W[Add @codex review comment]
-        W --> X[Next task or finish]
+        S -->|Correctable, up to twice| Q
+        S -->|Unresolved| U[Checkpoint FAILED and preserve work]
+        T --> V[Create or reuse verified open task PR]
+        V --> W[Verify review request]
+        W --> X[Record progress and continue independent work]
+        U --> X
+        X --> Y[Publish processing backlog PR at session end]
     end
 ```
 
@@ -180,12 +182,11 @@ Review the local diff and submit it through your normal PR workflow. Refinement 
 
 2. **What happens automatically**:
    - Fetches latest `origin/master`
-   - Checks for existing sessions (resumes if found)
-   - Creates new `backlog/<timestamp>` branch
-   - Evaluates all tasks in `TODO.md`
+   - Checks for active sessions and resumes only a verified refinement session
+   - Evaluates all tasks in the fetched `TODO.md`
    - Reassesses `NEEDS_REVIEW` tasks against current requirements and preserves earlier findings as history
    - Assigns `READY`, `BLOCKED`, `NEEDS_CLARIFICATION` or `NEEDS_BREAKDOWN` after evaluation; incomplete reassessments remain `NEEDS_REVIEW`
-   - If any tasks are `READY`, commits `TODO.md` changes and creates a backlog PR for review
+   - If there are `READY` tasks and changes to publish, creates or reuses the refinement worktree, commits `TODO.md` there and opens or reuses a backlog PR
 
 3. **If no READY tasks found**: Skill enters interactive mode and asks you to:
    - Answer clarification questions
@@ -201,7 +202,7 @@ Review the local diff and submit it through your normal PR workflow. Refinement 
 
 **Prerequisites**:
 - Clean working directory
-- For new work, at least one `READY` task with its own current `#### Evaluation` in `origin/master:TODO.md`
+- For new work, at least one `READY` task with its own current `#### Evaluation` in `origin/master:TODO.md`. Existing work can be reconciled even when nothing new is ready.
 
 **Steps**:
 
@@ -225,7 +226,7 @@ Review the local diff and submit it through your normal PR workflow. Refinement 
 
 3. **Review task PRs**: Check each PR's implementation and validation results
 
-4. **Merge task PRs**: Once approved, merge to master
+4. **Review and merge separately**: Merge approved task PRs and the processing backlog PR through normal review. Re-run processing to reconcile merged or closed tasks. Only verified merges move to `docs/TODO-archive.md`.
 
 #### Example: Mixed backlog on master
 
@@ -259,7 +260,7 @@ Clear description of desired functionality. Include context and constraints.
 - Testable criterion 2
 ```
 
-**After Refinement**, skill adds:
+**After refinement**, update the task's `- Status:` field and add the current findings:
 
 ```markdown
 #### Evaluation
@@ -273,14 +274,16 @@ Clear description of desired functionality. Include context and constraints.
 **Blocked reason**: [If BLOCKED] Specific blocker requiring resolution.
 ```
 
-**After Processing**, skill adds:
+**During processing**, keep `- Status:` current and add checkpoint details:
 
 ```markdown
 #### Implementation
 
-**Status**: IN_PROGRESS / PUBLISH_PENDING / IN_REVIEW / DONE / FAILED
+**Session**: <session ID and starting SHA>
+**Attempt**: <1 to 3>
+**Verification**: complete / incomplete / blocked
 
-**Changes**: 
+**Changes**:
 - `<file>`: what changed and why
 
 **Acceptance Criteria Results**:
@@ -289,7 +292,9 @@ Clear description of desired functionality. Include context and constraints.
 
 **Validation**: commands and results
 
+**Implementation SHA**: <verified commit, if available>
 **PR**: #<number> <URL> (if published)
+**Codex review request**: pending / unconfirmed / confirmed <comment URL, if verified>
 ```
 
 ### Example: Full Workflow
@@ -305,54 +310,52 @@ Clear description of desired functionality. Include context and constraints.
 Deploy Node Exporter for the new Proxmox VM and configure Prometheus scraping.
 
 #### Acceptance criteria
-- Node Exporter running as static pod or daemonset
-- Prometheus discovering and scraping metrics
-- Grafana dashboard available
+- The Node Exporter manifest targets the new VM
+- The Prometheus configuration includes the VM's metrics endpoint
+- The dashboard queries use the configured target labels
 ```
 
 **Step 2**: User runs `/skill:backlog-refinement`
 
-**Step 3**: Refinement skill evaluates and finds dependency on INFRA-002a (Prometheus):
+**Step 3**: Suppose the required Prometheus changes are not merged yet. Refinement sets `- Status: BLOCKED` and records:
 ```markdown
 #### Evaluation
 
 **Dependency check**: Requires INFRA-002a (Prometheus deployment) to be merged first.
 
-**Architecture analysis**: 
+**Architecture analysis**:
 - Check `infrastructure/controllers/prometheus/` for existing setup
 - Node Exporter typically deployed via Prometheus Operator
 - Review existing scrape configs in `infrastructure/config/prometheus/`
 
-**Status**: BLOCKED → INFRA-002a must be completed first
+**Blocked reason**: INFRA-002a must be completed first.
 ```
 
-**Step 4**: User merges backlog PR, then completes INFRA-002a task
+**Step 4**: If other tasks are ready, review and merge the backlog PR. Otherwise refinement reports the blocker without a PR. Complete INFRA-002a through a separate PR.
 
 **Step 5**: User runs `/skill:backlog-refinement` again
 
-**Step 6**: This time, dependency is satisfied:
+**Step 6**: After verifying the merged dependency, refinement sets `- Status: READY` and records:
 ```markdown
 #### Evaluation
 
 **Dependency check**: ✅ INFRA-002a merged to master (verified)
 
-**Architecture analysis**: 
-- Prometheus Operator available in cluster
-- Scrape config pattern: `infrastructure/config/prometheus/scrapes.yaml`
+**Architecture analysis**:
+- Prometheus Operator deployment declared in Git
+- Use the existing scrape configuration pattern
 
 **Implementation plan**:
 1. Create Node Exporter deployment manifest
 2. Add Prometheus scrape target configuration
 3. Create or import Grafana dashboard JSON
-
-**Status**: READY
 ```
 
 **Step 7**: User merges new backlog PR with DEV-005 as READY
 
 **Step 8**: User runs `/skill:backlog-process`
 
-**Step 9**: Process skill creates task PR with implementation
+**Step 9**: Processing publishes the verified implementation in a task PR and updates tracking in a separate backlog PR.
 
 ---
 
@@ -377,8 +380,8 @@ Deploy Node Exporter for the new Proxmox VM and configure Prometheus scraping.
 |--------|---------|---------------|
 | `READY` | From refinement phase | IN_PROGRESS |
 | `IN_PROGRESS` | Worker session started | PUBLISH_PENDING or FAILED |
-| `PUBLISH_PENDING` | Implementation verified, awaiting PR | IN_REVIEW |
-| `IN_REVIEW` | PR created with review request | DONE or CLOSED |
+| `PUBLISH_PENDING` | Verified implementation; push, PR or review request not yet confirmed | IN_REVIEW, DONE or CLOSED after reconciliation |
+| `IN_REVIEW` | Open PR with confirmed review request | DONE or CLOSED |
 | `DONE` | Task PR merged | Archived in docs/TODO-archive.md |
 | `FAILED` | Implementation or verification could not finish | Preserve work; retry only with explicit user approval |
 | `CLOSED` | PR closed without merge | Terminal state |
@@ -397,37 +400,22 @@ Key terms defined in `GLOSSARY.md`:
 - **BacklogSession**: One independently resumable run of either refinement or processing
 - **CoordinationWorktree**: Isolated backlog checkpoints and, during processing, verified archive moves
 - **TaskWorktree**: Worktree for implementing tasks (agent/<TASK-ID>)
-- **CompatibilityCheck**: Pre-delegation verification that upstream hasn't changed significantly
+- **CompatibilityCheck**: Confirm the task still matches fetched requirements and dependencies before delegation and publication
 
 ---
 
 ## Validation Requirements
 
-Per `AGENTS.md`, all changes require validation:
+Follow the static checks in `AGENTS.md` from the root of the worktree being verified. Never deploy, operate on a live cluster or decrypt secrets to satisfy a task. Report missing tools and skipped checks even if a script exits successfully. A verified task requires evidence for each acceptance criterion and all required checks.
 
-### OpenTofu Changes (`terraform/`)
+For workflow changes, run both offline regressions from the repository root:
+
 ```bash
-tofu init && tofu validate           # Syntax check
-tfsec scan .                        # Security scan  
-checkov -d terraform/               # Compliance check
+./tests/backlog-skills.test.sh
+./tests/run-worker.test.sh
 ```
 
-**Automation**: Run `./tests/validate-terraform.sh` from the repository root.
-
-### Ansible Changes (`ansible/`)
-```bash
-ansible-playbook --syntax-check playbook.yaml  # Syntax
-ansible-lint playbook.yaml                     # Linting
-```
-
-**Automation**: Run `./tests/validate-ansible.sh` from the repository root.
-
-### Kubernetes Manifests (`apps/`, `infrastructure/`, `cluster/`)
-Run `./tests/validate-kubernetes.sh <directory>` for each directory from the repository root.
-```bash
-kubectl apply --dry-run=client -f manifest.yaml  # K8s validation
-# SOPS verification: check for ENC[AES256_GCM markers in secrets
-```
+The first checks the coordinator command examples without executing them. The second runs the real worker launcher against temporary Git worktrees and a mock Pi executable. Neither contacts GitHub or a model.
 
 ---
 
@@ -480,7 +468,7 @@ For processing, compare each checkpoint to the task branch, worktree and exact P
 
 1. **Stay scoped**: Implement ONLY the assigned task
 2. **Follow AGENTS.md patterns**: Use existing architectural conventions
-3. **Report accurately**: Include all validation commands and outputs
+3. **Report accurately**: Include checks, results and any blockers. Redact sensitive output.
 4. **Don't commit**: Leave staging/committing to coordinator
 
 ---
@@ -503,7 +491,7 @@ No task currently qualifies. Resolve any pending reassessments, blockers, questi
 
 Check:
 - Are validation tools installed? (`tofu`, `tfsec`, `checkov`, `ansible-lint`)
-- Are credentials available for required services?
+- Does verification require live access? Report it as a limitation rather than requesting credentials.
 - Does the task have unclear acceptance criteria? (revisit refinement)
 
 ---

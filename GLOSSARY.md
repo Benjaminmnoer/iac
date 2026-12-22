@@ -22,15 +22,13 @@ A previously evaluated **BacklogTask** whose scope, acceptance criteria, constra
 A **BacklogTask** whose current evaluation and `READY` status have been merged to `master`. It is clear, testable, independently actionable and sized for one PR.
 
 ### BacklogSession
-A refinement + processing pair identified by a unique session ID (e.g., `20261221`). Creates:
-- **Coordination branch**: `backlog/<session-id>` for TODO.md management
-- **Task branches**: `agent/<TASK-ID>` for individual implementations
+One independently resumable run of either refinement or processing. Each run has its own identity, **FrozenBase** and **CoordinationWorktree** when changes need recording.
 
 ### FrozenBase
-The Git SHA of `origin/master` when a BacklogSession starts. Task branches derive from this base to ensure reproducible work. Processing re-evaluates compatibility with current upstream before each delegation (see: **CompatibilityCheck**).
+The immutable revision of the default branch at the start of a **BacklogSession**. Each implementation in a processing session starts from that revision, without coordination changes.
 
 ### CompatibilityCheck
-Validation performed by `backlog-process` before delegating each task: verifies that `origin/master` hasn't changed significantly from the FrozenBase, re-reads BacklogDocument, and blocks if requirements or dependencies have drifted.
+A check that a task authorized at the **FrozenBase** still matches current requirements, dependencies and pending work. An unrelated change alone does not invalidate the task.
 
 ### RefinementOnly
 A refinement session that produces no **ReadyTask** candidates and requires user input rather than a backlog PR.
@@ -79,26 +77,26 @@ Storage system providing block and file services (ZFS datastore, NFS/SMB shares)
 ## Security
 
 ### SOPS
-Secrets encryption tool using GPG keys. Config defined in `cluster/.sops.yaml`. Public key stored in `cluster/.sops.pub.asc`. All Kubernetes secrets encrypted at rest.
+The tool used to encrypt sensitive values in manifests stored in Git. This is separate from how a running cluster stores secrets.
 
 ### GitOpsScope
-FluxCD decryption scope limiting SOPS decryption to paths under `apps/` and `infrastructure/`. Prevents credential exposure outside intended boundaries.
+The set of manifests for which FluxCD handles **SOPS** decryption.
 
 ---
 
 ## Workflow
 
 ### CoordinationWorktree
-Git worktree for managing the BacklogDocument during a BacklogSession. Path: `$repo.backlog-worktrees/backlog/<session-id>`. Contains only TODO.md changes.
+The isolated workspace for a **BacklogSession**’s tracking changes. Refinement updates only the **BacklogDocument**; processing may also move completed tasks to the archive.
 
 ### TaskWorktree
-Git worktree for implementing individual tasks. Path: `$repo.backlog-worktrees/agent/<TASK-ID>`. Created from FrozenBase, isolated from other tasks and coordination changes.
+An isolated workspace for implementing one **ReadyTask** from the processing session's **FrozenBase**, separate from the **CoordinationWorktree** and other tasks.
 
 ### WorkerSession
-An isolated Pi invocation (`run-worker.sh`) that implements a single ReadyTask in a TaskWorktree. Returns implementation report to coordinator for verification.
+One implementation or correction attempt for a **ReadyTask** in its **TaskWorktree**. The coordinator independently verifies the result.
 
-### PublishPending
-Task status indicating verified commit exists but push, PR creation, or review request is incomplete. Intermediate state between implementation and `IN_REVIEW`.
+### PublishPending (`PUBLISH_PENDING`)
+A verified implementation whose push, PR creation or review request remains incomplete or unconfirmed. This is not an implementation failure.
 
 ---
 
