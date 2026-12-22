@@ -20,8 +20,25 @@ git_directory() {
     physical_directory "$directory"
 }
 
+worker_model='ollama/qwen3.5:27b-q4_K_M'
+isolation=(--no-extensions --no-mcp --no-approve --no-skills --no-prompt-templates)
+
+# Check once before the coordinator claims work. Pi's search is fuzzy and
+# --list-models displays 65,536 tokens as 65.5K. This does not query Ollama.
+if [[ $# == 1 && $1 == --check-model ]]; then
+    if ! pi --offline "${isolation[@]}" --list-models "${worker_model#*/}" </dev/null 2>/dev/null |
+        awk -v model="$worker_model" '
+            $1 "/" $2 == model { matches++; context = $3 }
+            END { exit !(matches == 1 && (context == "65.5K" || context == "65536")) }
+        '; then
+        fail "expected one $worker_model with 65.5K context in Pi; check --list-models and contextWindow (65536)"
+    fi
+    printf 'Pi lists %s with 65.5K context\n' "$worker_model"
+    exit 0
+fi
+
 if [[ $# != 3 ]]; then
-    fail 'usage: run-worker.sh REPO_ROOT WORKTREE TASK_ID < assignment.md'
+    fail 'usage: run-worker.sh --check-model | REPO_ROOT WORKTREE TASK_ID < assignment.md'
 fi
 
 repo_path=$1
@@ -96,12 +113,8 @@ cd -- "$worktree"
 exec pi \
     --print \
     --no-session \
-    --no-extensions \
-    --no-mcp \
-    --no-approve \
-    --no-skills \
-    --no-prompt-templates \
+    "${isolation[@]}" \
     --tools read,bash,edit,write \
     --append-system-prompt "$worker_prompt" \
-    --model "ollama/qwen3.5:27b-q4_K_M" \
+    --model "$worker_model" \
     <<< "$assignment"

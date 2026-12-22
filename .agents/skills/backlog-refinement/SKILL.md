@@ -59,8 +59,8 @@ Inspect the whole backlog for dependencies and conflicts. Preserve `IN_PROGRESS`
 1. **Outcome clarity**: Is the desired state well-defined?
 2. **Acceptance criteria**: Are they testable, measurable, non-ambiguous?
 3. **Constraints**: Technical, security, or dependency constraints documented?
-4. **Validation plan**: How will success be verified (see the test commands in `AGENTS.md`)?
-5. **Size**: Can this fit in one coherent PR?
+4. **Verification plan**: Can each criterion be proved by code inspection or a static test? Identify the required tests and expected evidence. Never substitute a live operation or claim runtime success from a static check.
+5. **Size**: Can one isolated worker implement and verify this in one coherent PR using the supplied references? If not, propose a breakdown. Judge scope by the work and evidence required, not a file count or speed target.
 6. **Dependencies**: List other tasks it depends on; verify they exist and aren't cyclic
 7. **Conflicts**: Check for conflicts with pending PRs or other tasks
 
@@ -91,16 +91,28 @@ Only refinement can assign or restore `READY`. Update the task's `- Status:` fie
 
 ### 2.4 Evaluation Sections Format
 
-Use this format for the current evaluation of each assessed task:
+Write the current evaluation as a handoff to a fresh worker that cannot read the backlog. Resolve technical choices against the FrozenBase, check reference paths and name the relevant patterns rather than copying files. Record approved decisions separately from unanswered questions. Do not mark work `READY` if it requires a product decision, an unresolved architectural choice or verification beyond the permitted static checks.
+
+For `READY`, fill in the following fields with task-specific evidence. Say `None` when no precedent or exclusion applies. For other tasks record only substantiated findings and the outstanding questions or blockers, not a speculative implementation.
 
 ```markdown
 #### Evaluation
 
-**User decision**: [If needed] Brief summary of required user choice.
+**User decision**: [If applicable] Agreed outcome and trade-offs to preserve.
 
-**Architecture analysis**: Relevant code/architecture findings with file paths and patterns.
+**Architecture analysis**: Relevant paths, interfaces, dependency evidence and rationale.
 
-**Implementation plan**: Step-by-step approach, tools to use, expected artifacts.
+**Implementation plan**: Ordered changes, including regression tests for changed behaviour.
+
+**Reference implementation**: Existing path and the specific pattern to follow.
+
+**Expected files**: Paths to add or change, including tests, and why.
+
+**Constraints**: Compatibility, data protection, security and other invariants.
+
+**Out of scope**: Explicit exclusions and adjacent work to leave alone.
+
+**Verification plan**: Map each criterion to a static command or inspection, expected result and failure cases. Include the required AGENTS.md checks.
 
 **Blocked reason**: [If BLOCKED] Specific blocker requiring resolution.
 ```

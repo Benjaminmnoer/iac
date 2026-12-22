@@ -36,6 +36,22 @@ Nothing automatically starts the next stage. Merge captured tasks before refinin
 
 ## Workflow Architecture
 
+### Hosted coordination and local implementation
+
+Start the three skills with your hosted model selected in Pi. Capture (including approved OneShots), refinement, coordination and independent verification use that session's model. Only processing launches workers. Each implementation or correction runs in a fresh Pi session pinned to `ollama/qwen3.5:27b-q4_K_M`, one at a time.
+
+**Before leaving processing unattended:**
+
+1. On the serving machine, check `ollama ps` while the model is loaded. This workflow targets a context of 65,536 tokens. GPU residency alone does not tell Pi the window size.
+2. In your personal `~/.pi/agent/models.json`, set `"contextWindow": 65536` on the existing `qwen3.5:27b-q4_K_M` entry under `providers.ollama.models`. Preserve other settings. Do not copy the configuration into Git or a prompt.
+3. From the repository root, verify Pi's view without sending a prompt:
+
+   ```bash
+   bash .agents/skills/backlog-process/run-worker.sh --check-model
+   ```
+
+Pi rounds 65,536 to `65.5K`. A listing of `128K` overestimates this Ollama window. The check verifies the exact provider/model and displayed context, not server availability, GPU usage or inference quality. Processing runs it before the first delegation, not for PR reconciliation alone. A shared setup failure stops new launches without consuming attempts or failing untouched tasks.
+
 ### Roles
 
 #### Add Skill (`backlog-add`)
@@ -126,13 +142,15 @@ graph TD
         K --> L[Start /skill:backlog-process]
         L --> M[Read fetched backlog and reconcile existing PRs]
         M --> N[Check evaluation and dependencies per task]
-        N --> O[Checkpoint each eligible task in the processing worktree]
+        N --> Handoff[Prepare approved handoff and check worker prerequisites]
+        Handoff --> O[Checkpoint each eligible task in the processing worktree]
         O --> P[Create task worktree]
         P --> Q[Run worker via run-worker.sh]
         Q --> R[Verify worker output]
         R --> S{Passes?}
         S -->|Yes| T[Commit + Push branch]
-        S -->|Correctable, up to twice| Q
+        S -->|Actionable correction, up to twice| Retry[Recheck compatibility and checkpoint attempt]
+        Retry --> Q
         S -->|Unresolved| U[Checkpoint FAILED and preserve work]
         T --> V[Create or reuse verified open task PR]
         V --> W[Verify review request]
@@ -183,7 +201,7 @@ Review the local diff and submit it through your normal PR workflow. Refinement 
 2. **What happens automatically**:
    - Fetches latest `origin/master`
    - Checks for active sessions and resumes only a verified refinement session
-   - Evaluates all tasks in the fetched `TODO.md`
+   - Evaluates all tasks in the fetched `TODO.md` and prepares a self-contained implementation and verification plan for each `READY` task
    - Reassesses `NEEDS_REVIEW` tasks against current requirements and preserves earlier findings as history
    - Assigns `READY`, `BLOCKED`, `NEEDS_CLARIFICATION` or `NEEDS_BREAKDOWN` after evaluation; incomplete reassessments remain `NEEDS_REVIEW`
    - If there are `READY` tasks and changes to publish, creates or reuses the refinement worktree, commits `TODO.md` there and opens or reuses a backlog PR
@@ -203,6 +221,7 @@ Review the local diff and submit it through your normal PR workflow. Refinement 
 **Prerequisites**:
 - Clean working directory
 - For new work, at least one `READY` task with its own current `#### Evaluation` in `origin/master:TODO.md`. Existing work can be reconciled even when nothing new is ready.
+- Before delegation, check the [local model setup](#hosted-coordination-and-local-implementation) and install the validation tools listed in [the processing skill](../.agents/skills/backlog-process/SKILL.md#25-check-worker-prerequisites-before-claiming-work).
 
 **Steps**:
 
@@ -217,8 +236,8 @@ Review the local diff and submit it through your normal PR workflow. Refinement 
    - Verifies each candidate's own evaluation, merged dependencies and compatibility with other work
    - Runs eligible tasks sequentially in file order, checkpointing progress in a separate processing worktree:
      - Creates `agent/<TASK-ID>` worktree from frozen base
-     - Delegates to isolated worker session
-     - Verifies implementation against acceptance criteria
+     - Delegates only the approved task and its current findings to an isolated local worker
+     - Independently reviews the diff and new files, checks every criterion and reruns the full static verification plan, including checks for skips and soft failures
      - Commits changes and pushes branch
      - Creates task PR with validation results
      - Verifies or requests `@codex review` once per open task PR
@@ -227,6 +246,17 @@ Review the local diff and submit it through your normal PR workflow. Refinement 
 3. **Review task PRs**: Check each PR's implementation and validation results
 
 4. **Review and merge separately**: Merge approved task PRs and the processing backlog PR through normal review. Re-run processing to reconcile merged or closed tasks. Only verified merges move to `docs/TODO-archive.md`.
+
+#### What happens while you are away
+
+Processing defers task-specific questions to the final report. It does not relax verification to keep the queue moving.
+
+- **Correctable defect:** The coordinator supplies a failing example, expected result and focused correction to a fresh local worker in the same worktree. The limit is one initial attempt and two corrections across restarts, not a retry quota.
+- **Architecture or context problem:** The coordinator checks the approved design and remaining work. It may clarify an existing decision or narrow the reference set, never the acceptance criteria. If no safe correction is available, it records the conflict or proposed split.
+- **Unresolved task:** A missing user decision, unavailable prerequisite or repeated failure ends the attempt without waiting. The coordinator preserves the edits, checkpoints `FAILED` with evidence and the next action, skips dependants and continues independent work. The failed implementation gets no commit or PR. After repeated local failures, the report can offer a separate hosted handoff. That requires explicit approval for that task after the run; it is never an automatic fourth attempt.
+- **Unsafe session:** Unclear ownership, a possibly running worker or a failed checkpoint stops further delegation. Incomplete publication of a verified commit remains `PUBLISH_PENDING`, not `FAILED`.
+
+Review the processing backlog PR and summary for preserved worktree paths, outstanding checks, questions and approval requests. Manual review and merging still apply.
 
 #### Example: Mixed backlog on master
 
@@ -260,16 +290,26 @@ Clear description of desired functionality. Include context and constraints.
 - Testable criterion 2
 ```
 
-**After refinement**, update the task's `- Status:` field and add the current findings:
+**After refinement**, update the task's `- Status:` field and add the current findings. For `READY` tasks these double as a handoff to a worker that cannot read the backlog. Older current evaluations with equivalent evidence remain usable; missing headings alone do not revoke readiness. Never fill gaps from another task or evaluation history.
 
 ```markdown
 #### Evaluation
 
-**User decision**: [If needed] Brief summary of required user choice.
+**User decision**: [If applicable] Approved decisions to preserve.
 
-**Architecture analysis**: Relevant code/architecture findings with file paths.
+**Architecture analysis**: Paths, interfaces, dependency evidence and rationale.
 
-**Implementation plan**: Step-by-step approach, tools to use.
+**Implementation plan**: Ordered changes and regression tests.
+
+**Reference implementation**: Existing path and pattern to follow, or None.
+
+**Expected files**: Paths and purpose of each change, including tests.
+
+**Constraints**: Security, compatibility and other invariants.
+
+**Out of scope**: Exclusions, or None.
+
+**Verification plan**: Each criterion → static command or inspection → expected result, including failure cases. Include AGENTS.md checks.
 
 **Blocked reason**: [If BLOCKED] Specific blocker requiring resolution.
 ```
@@ -280,8 +320,10 @@ Clear description of desired functionality. Include context and constraints.
 #### Implementation
 
 **Session**: <session ID and starting SHA>
-**Attempt**: <1 to 3>
+**Attempt**: <1 to 3, worker exit status>
 **Verification**: complete / incomplete / blocked
+**Reason**: <verified cause or none>
+**Next action**: <correction, decision, prerequisite or none>
 
 **Changes**:
 - `<file>`: what changed and why
@@ -307,10 +349,10 @@ Clear description of desired functionality. Include context and constraints.
 - Depends on: INFRA-002a
 
 #### Description
-Deploy Node Exporter for the new Proxmox VM and configure Prometheus scraping.
+Declare Node Exporter for the new Proxmox VM and configure Prometheus scraping and a Grafana dashboard in Git.
 
 #### Acceptance criteria
-- The Node Exporter manifest targets the new VM
+- The Node Exporter playbook targets the new VM
 - The Prometheus configuration includes the VM's metrics endpoint
 - The dashboard queries use the configured target labels
 ```
@@ -341,14 +383,19 @@ Deploy Node Exporter for the new Proxmox VM and configure Prometheus scraping.
 
 **Dependency check**: ✅ INFRA-002a merged to master (verified)
 
-**Architecture analysis**:
-- Prometheus Operator deployment declared in Git
-- Use the existing scrape configuration pattern
+**Architecture analysis**: Prometheus Operator is declared in Git. Configure the target separately from the controller release.
 
-**Implementation plan**:
-1. Create Node Exporter deployment manifest
-2. Add Prometheus scrape target configuration
-3. Create or import Grafana dashboard JSON
+**Implementation plan**: Declare the exporter, register the target and add dashboard queries using the same instance label. Test for mismatched labels.
+
+**Reference implementation**: Follow the resource list pattern in `infrastructure/config/cert-manager/kustomization.yaml`.
+
+**Expected files**: Exporter playbook under `ansible/playbooks/`, target under `infrastructure/config/prometheus/`, dashboard under `infrastructure/config/grafana/` and a target/label regression test under `tests/`.
+
+**Constraints**: Preserve existing targets and controller versions.
+
+**Out of scope**: Live deployment and dashboard provisioning outside Git.
+
+**Verification plan**: Run AGENTS.md checks. Inspect the playbook's host selector for the new VM. Check the target matches the declared endpoint and dashboard queries select that instance; the regression test must reject a mismatched label.
 ```
 
 **Step 7**: User merges new backlog PR with DEV-005 as READY
@@ -415,7 +462,7 @@ For workflow changes, run both offline regressions from the repository root:
 ./tests/run-worker.test.sh
 ```
 
-The first checks the coordinator command examples without executing them. The second runs the real worker launcher against temporary Git worktrees and a mock Pi executable. Neither contacts GitHub or a model.
+The first checks coordinator command examples without executing them and compares the handoff fields and blocker reasons across prompts. The second checks the model preflight, worker isolation and report forwarding using temporary Git worktrees and a mock Pi executable. Neither contacts GitHub or a model.
 
 ---
 
@@ -468,7 +515,7 @@ For processing, compare each checkpoint to the task branch, worktree and exact P
 
 1. **Stay scoped**: Implement ONLY the assigned task
 2. **Follow AGENTS.md patterns**: Use existing architectural conventions
-3. **Report accurately**: Include checks, results and any blockers. Redact sensitive output.
+3. **Manage context**: Read references and related code selectively. Summarize successes; preserve failure evidence, skipped checks and blockers. Redact sensitive output. Never trade away tests or criteria to save context.
 4. **Don't commit**: Leave staging/committing to coordinator
 
 ---

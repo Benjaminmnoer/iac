@@ -101,8 +101,15 @@ cat > "$mock_bin/pi" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Mark every invocation, even if an assertion fails before a report is printed.
-: > "$MOCK_MARKER"
+# The coordinator's preflight may only list models, never send a prompt.
+if [[ ${1:-} == --offline ]]; then
+    [[ $* == '--offline --no-extensions --no-mcp --no-approve --no-skills --no-prompt-templates --list-models qwen3.5:27b-q4_K_M' ]] || exit 2
+    printf '%s\n' "$MOCK_MODELS"
+    exit "${MOCK_LIST_EXIT:-0}"
+fi
+
+# Mark every worker invocation, even if an assertion fails before a report is printed.
+printf 'launch\n' >> "$MOCK_MARKER"
 expected_args=(
     --print
     --no-session
@@ -139,10 +146,26 @@ if [[ $(cat) != "$ASSIGNMENT" ]]; then
     printf 'Mock Pi did not receive the assignment on stdin\n' >&2
     exit 1
 fi
-printf 'worker report\n'
+printf '%s\n' "${MOCK_REPORT:-worker report}"
 exit "${MOCK_EXIT:-0}"
 MOCK
 chmod +x "$mock_bin/pi"
+
+# Pi's search is fuzzy and its context column is rounded. Only the exact local
+# model counts, and even a plausible result from a failed lookup is unsafe.
+model_row='ollama qwen3.5:27b-q4_K_M 65.5K 16.4K no no'
+distractors=$'other qwen3.5:27b-q4_K_M 65.5K 16.4K no no\nollama qwen3.5:27b-q4_K_M-extra 65.5K 16.4K no no'
+export MOCK_MODELS="$distractors"$'\n'"$model_row"
+bash "$launcher" --check-model >/dev/null || fail 'valid Pi model listing rejected'
+for invalid in "$distractors" "${model_row/65.5K/128K}" "$model_row"$'\n'"$model_row"; do
+    if MOCK_MODELS="$invalid" bash "$launcher" --check-model >/dev/null 2>&1; then
+        fail 'unsafe Pi model listing accepted'
+    fi
+done
+if MOCK_LIST_EXIT=17 bash "$launcher" --check-model >/dev/null 2>&1; then
+    fail 'failed Pi lookup accepted'
+fi
+[[ ! -e $MOCK_MARKER ]] || fail 'preflight launched a worker'
 
 # A successful run forwards the worker's report.
 report=$(launch_worker "$task_worktree" "$task_id") || fail 'worker launch failed'
@@ -159,6 +182,14 @@ registered_worktrees=$(git -C "$repo_root" worktree list --porcelain)
 worktree_count=$(grep -Fxc "branch refs/heads/agent/$task_id" <<< "$registered_worktrees") ||
     fail 'resumed task worktree is no longer registered'
 [[ $worktree_count == 1 ]] || fail 'resuming created a duplicate worktree'
+
+# A blocker is data for the coordinator, not permission to switch models or retry.
+rm -f -- "$MOCK_MARKER"
+ASSIGNMENT+=$'\n**Constraints**: Local only\n**Correction**: Preserve earlier edits'
+blocked=$'**Status**: blocked\n**Reason**: context\n**Next action**: Reassess the reference set'
+report=$(MOCK_REPORT="$blocked" launch_worker "$task_worktree" "$task_id") || fail 'blocked worker launch failed'
+[[ $report == "$blocked" && $(<"$MOCK_MARKER") == launch ]] || fail 'blocker lost or worker relaunched'
+[[ -f "$task_worktree/unsaved" ]] || fail 'blocked worker lost unfinished work'
 
 # A failed Pi process must return the same exit status to the coordinator.
 worker_status=0
