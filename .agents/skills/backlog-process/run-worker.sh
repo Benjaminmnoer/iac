@@ -20,7 +20,7 @@ git_directory() {
     physical_directory "$directory"
 }
 
-worker_model='ollama/qwen3.5:27b-q4_K_M'
+worker_model='ollama/qwen3.8:27b-q4_K_M'
 isolation=(--no-extensions --no-mcp --no-approve --no-skills --no-prompt-templates)
 
 # Check once before the coordinator claims work. Pi's search is fuzzy and

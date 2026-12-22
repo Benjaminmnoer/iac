@@ -10,40 +10,18 @@ Start with `/skill:backlog-add` to discuss an idea. A clear, self-contained chan
 
 Nothing automatically starts the next stage. Merge captured tasks before refining them, and merge their evaluations before processing them. Unrelated new work does not invalidate an existing evaluation.
 
-## Infrastructure Overview ✅
-
-### Components Status
-
-| Component | Location | Status | Description |
-|-----------|----------|--------|-------------|
-| **Add Skill** | `.agents/skills/backlog-add/SKILL.md` | ✅ Present | Interactive task capture or direct implementation |
-| **Refinement Skill** | `.agents/skills/backlog-refinement/SKILL.md` | ✅ Present | Task evaluation and analysis |
-| **Process Skill** | `.agents/skills/backlog-process/SKILL.md` | ✅ Present | Task implementation coordination |
-| **Worker Launcher** | `.agents/skills/backlog-process/run-worker.sh` | ✅ Present | Spawns isolated worker sessions |
-| **Worker Template** | `.agents/skills/backlog-process/worker.md` | ✅ Present | Worker agent instructions |
-| **Backlog File** | `TODO.md` | ✅ Present | Task tracking and evaluation |
-| **Domain Model** | `GLOSSARY.md` | ✅ Present | Terminology definitions |
-
-### Validation scripts
-
-| Domain | Location | Purpose |
-|-------|----------|---------|
-| OpenTofu | `tests/validate-terraform.sh` | OpenTofu validate, tfsec, checkov |
-| Ansible | `tests/validate-ansible.sh` | Ansible syntax, ansible-lint |
-| Kubernetes | `tests/validate-kubernetes.sh` | YAML validation, SOPS verification |
-
 ---
 
 ## Workflow Architecture
 
 ### Hosted coordination and local implementation
 
-Start the three skills with your hosted model selected in Pi. Capture (including approved OneShots), refinement, coordination and independent verification use that session's model. Only processing launches workers. Each implementation or correction runs in a fresh Pi session pinned to `ollama/qwen3.5:27b-q4_K_M`, one at a time.
+Start the three skills with your hosted model selected in Pi. Capture (including approved OneShots), refinement, coordination and independent verification use that session's model. Only processing launches workers. Each implementation or correction runs in a fresh Pi session pinned to `ollama/qwen3.8:27b-q4_K_M`, one at a time.
 
 **Before leaving processing unattended:**
 
 1. On the serving machine, check `ollama ps` while the model is loaded. This workflow targets a context of 65,536 tokens. GPU residency alone does not tell Pi the window size.
-2. In your personal `~/.pi/agent/models.json`, set `"contextWindow": 65536` on the existing `qwen3.5:27b-q4_K_M` entry under `providers.ollama.models`. Preserve other settings. Do not copy the configuration into Git or a prompt.
+2. In your personal `~/.pi/agent/models.json`, set `"contextWindow": 65536` on the existing `qwen3.8:27b-q4_K_M` entry under `providers.ollama.models`. Preserve other settings. Do not copy the configuration into Git or a prompt.
 3. From the repository root, verify Pi's view without sending a prompt:
 
    ```bash
@@ -432,22 +410,6 @@ Declare Node Exporter for the new Proxmox VM and configure Prometheus scraping a
 | `DONE` | Task PR merged | Archived in docs/TODO-archive.md |
 | `FAILED` | Implementation or verification could not finish | Preserve work; retry only with explicit user approval |
 | `CLOSED` | PR closed without merge | Terminal state |
-
----
-
-## Domain Model (see GLOSSARY.md)
-
-Key terms defined in `GLOSSARY.md`:
-
-- **OneShot**: Approved direct work outside the backlog, not a task status
-- **BacklogDocument**: `TODO.md`, which can contain tasks at different stages
-- **BacklogTask**: A tracked unit of planned work with a permanent ID
-- **ReadyTask**: A task with a current evaluation and `READY` status merged to `master`
-- **FrozenBase**: Git SHA of origin/master when session starts; task branches derive from this
-- **BacklogSession**: One independently resumable run of either refinement or processing
-- **CoordinationWorktree**: Isolated backlog checkpoints and, during processing, verified archive moves
-- **TaskWorktree**: Worktree for implementing tasks (agent/<TASK-ID>)
-- **CompatibilityCheck**: Confirm the task still matches fetched requirements and dependencies before delegation and publication
 
 ---
 

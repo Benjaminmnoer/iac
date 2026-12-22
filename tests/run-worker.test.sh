@@ -103,7 +103,7 @@ set -euo pipefail
 
 # The coordinator's preflight may only list models, never send a prompt.
 if [[ ${1:-} == --offline ]]; then
-    [[ $* == '--offline --no-extensions --no-mcp --no-approve --no-skills --no-prompt-templates --list-models qwen3.5:27b-q4_K_M' ]] || exit 2
+    [[ $* == '--offline --no-extensions --no-mcp --no-approve --no-skills --no-prompt-templates --list-models qwen3.8:27b-q4_K_M' ]] || exit 2
     printf '%s\n' "$MOCK_MODELS"
     exit "${MOCK_LIST_EXIT:-0}"
 fi
@@ -120,7 +120,7 @@ expected_args=(
     --no-prompt-templates
     --tools read,bash,edit,write
     --append-system-prompt "$EXPECTED_PROMPT"
-    --model "ollama/qwen3.5:27b-q4_K_M"
+    --model "ollama/qwen3.8:27b-q4_K_M"
 )
 if [[ $# != "${#expected_args[@]}" ]]; then
     printf 'Mock Pi received an unexpected number of arguments\n' >&2
@@ -153,8 +153,8 @@ chmod +x "$mock_bin/pi"
 
 # Pi's search is fuzzy and its context column is rounded. Only the exact local
 # model counts, and even a plausible result from a failed lookup is unsafe.
-model_row='ollama qwen3.5:27b-q4_K_M 65.5K 16.4K no no'
-distractors=$'other qwen3.5:27b-q4_K_M 65.5K 16.4K no no\nollama qwen3.5:27b-q4_K_M-extra 65.5K 16.4K no no'
+model_row='ollama qwen3.8:27b-q4_K_M 65.5K 16.4K no no'
+distractors=$'other qwen3.8:27b-q4_K_M 65.5K 16.4K no no\nollama qwen3.8:27b-q4_K_M-extra 65.5K 16.4K no no'
 export MOCK_MODELS="$distractors"$'\n'"$model_row"
 bash "$launcher" --check-model >/dev/null || fail 'valid Pi model listing rejected'
 for invalid in "$distractors" "${model_row/65.5K/128K}" "$model_row"$'\n'"$model_row"; do
