@@ -11,6 +11,22 @@ The outline and `TASK-XXX` placeholders are examples, not runnable tasks.
 - Base commit: cce055bc88e9555b76b6ccf0b8310510b060a096
 - Started: 2026-12-22T22:09:34Z
 
+## PR review follow-up
+
+Review comments record outstanding work, not lifecycle transitions. As of 2026-12-22, the four implementation PRs below are open. Their listed threads are unresolved and not outdated on the reviewed heads. Keep their tasks `IN_REVIEW` until the implementation PR state changes.
+
+| Task / PR | Review state | Next verification before merge |
+| --- | --- | --- |
+| DEV-002 / #15 (`9cdb94e`) | [P2: skipped validators can look successful](https://github.com/Benjaminmnoer/iac/pull/15#discussion_r4993043681). The current runner also invokes old skill paths. | Verify the runner uses the repository's `tests/validate-*.sh` scripts and returns nonzero for missing required tools or failed validation. DEV-003 remains blocked. |
+| INFRA-002c / #19 (`fb2bfbe`) | [P1: configured Loki chart is not published by the configured source](https://github.com/Benjaminmnoer/iac/pull/19#discussion_r4993116642). | Resolve and render an approved published chart, then check the chart values and collector wiring. An unavailable chart can prevent downstream Flux reconciliation. |
+| INFRA-002d / #20 (`0e33c2a`) | [P1: unavailable Alertmanager chart pin](https://github.com/Benjaminmnoer/iac/pull/20#discussion_r4993145405) and [P1: ServiceMonitor ordering](https://github.com/Benjaminmnoer/iac/pull/20#discussion_r4993145407). | Resolve/render the chart. The reviewed head predates merged Prometheus #17; check the current merge diff and ensure the CRD is established before installing the monitor, or keep it disabled. INFRA-006 still must land first. |
+| INFRA-001 / #21 (`319894f`) | P1: [chart source/version](https://github.com/Benjaminmnoer/iac/pull/21#discussion_r4994920012), [cert-manager setup](https://github.com/Benjaminmnoer/iac/pull/21#discussion_r4994920018). P2: [hostname settings](https://github.com/Benjaminmnoer/iac/pull/21#discussion_r4994920025), [subchart resource settings](https://github.com/Benjaminmnoer/iac/pull/21#discussion_r4994920030). | Render the official published chart and verify TLS ownership, the intended hostname and resource requests/replicas. DEV-003 remains blocked. |
+
+**Merged implementations**
+
+- **INFRA-002a / #17 (`DONE`)**: The merged namespace includes the scoped [node-exporter admission label](https://github.com/Benjaminmnoer/iac/pull/17#discussion_r4993093537). The [etcd endpoint finding](https://github.com/Benjaminmnoer/iac/pull/17#discussion_r4993093540) still applies to the checked-in relabel filter. The unsupported `serverFiles` value from the [custom alert finding](https://github.com/Benjaminmnoer/iac/pull/17#discussion_r4993093544) is gone, but the reviewed `PrometheusDown` rule is not declared in the pinned release. Do not treat the merge as proof of either runtime behavior; these gaps are separate from the INFRA-005 storage move.
+- **INFRA-002b / #18 (`FAILED`)**: The merged values no longer contain the [invalid alerting flag](https://github.com/Benjaminmnoer/iac/pull/18#discussion_r4993102051) and use the supported [persistence block](https://github.com/Benjaminmnoer/iac/pull/18#discussion_r4993102054). The [admin credential finding](https://github.com/Benjaminmnoer/iac/pull/18#discussion_r4993102057) still needs verification: the merged release keeps an inline fallback and the encrypted Secret is not in the Kustomize graph. INFRA-006 owns recovery and must verify rendered Secret references and persistent storage.
+
 ## Task outline
 
 ### TASK-XXX — Task name
