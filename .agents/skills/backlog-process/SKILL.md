@@ -97,7 +97,7 @@ If the selected task is no longer authorized, its requirements or evaluation cha
 
 ## 3. Process Tasks Sequentially
 
-Process only the eligible `READY` tasks from section 2, **one at a time** in file order. Complete each task's full lifecycle before starting the next: delegate → verify → commit → publish → update TODO.md.
+Process only the eligible `READY` tasks from section 2, **one at a time** in file order. Finish or safely checkpoint each task before starting the next. Never launch another worker while one may still be running.
 
 ### 3.1 Coordination worktree and checkpoints
 
@@ -193,7 +193,7 @@ If verification fails but is correctable:
 3. **Launch fresh worker** in same worktree with specific verification findings added to assignment
 4. **Include original work**: Worker should address findings without discarding earlier work
 
-For unresolved failures after corrections: preserve worktree, mark `FAILED` with reasons, stop and await explicit user direction.
+The limit is one initial attempt plus two corrections, including across restarts. For an uncorrectable blocker or exhausted attempts, follow section 7. A failed publishing operation is not a worker failure.
 
 ---
 
@@ -224,7 +224,7 @@ For each acceptance criterion:
 2. **Run validation commands**: Run the `tests/` scripts listed in `AGENTS.md` directly from the task worktree root.
 3. **Record evidence**: Command output, file paths, test results
 
-**Don't treat missing checks as passes**: If a validation cannot run (tool missing, credential unavailable), report the blocker.
+**Don't treat missing checks as passes**: If a required validation cannot run or fails, do not commit or publish. Seek a correction if appropriate, otherwise follow section 7.
 
 ### 5.3 Verification Report Format
 
@@ -309,29 +309,33 @@ If interrupted after commit, compare the branch, parent SHA and tree against the
 
 ### 6.5 Push Task Branch
 
-Push `agent/<TASK-ID>` branch to remote:
+First repeat the section 1.2 exact task PR lookup and check the live remote ref. Apply section 1.3 to any match **before** pushing. Only publish the independently verified SHA from the verified `agent/$taskId` worktree. Skip an identical remote SHA. Stop this task on a failed lookup, unexpected remote head or conflicting work.
 
 ```bash
 git -C "$task_worktree" push origin "refs/heads/agent/$taskId:refs/heads/agent/$taskId"
 ```
 
-- Skip if remote HEAD already equals verified SHA
-- Stop on unexpected divergence (ask user)
+Read the exact remote ref back and checkpoint the pushed SHA. If the result is uncertain, keep `PUBLISH_PENDING` and verify before any retry.
 
 ### 6.6 Look Up Existing PR
 
-Before creating PR, search for existing ones with exact head:
+Before creation, including after any error, query every page for this exact task head:
 
 ```bash
-gh api --paginate "repos/$slug/pulls" -f head="$owner:agent/$taskId" -f state=all
+gh api --paginate --method GET "repos/$slug/pulls" -f head="$owner:agent/$taskId" -f state=all
 ```
 
-**If found**: Reuse existing PR, update description if needed  
-**If not found**: Create new non-draft PR
+Apply section 1.3. Reuse only one matching **open** PR with verified repository, base, head, SHA and task ID. Never edit, recreate or request review on merged or closed PRs. Proceed to creation only on verified absence. Failed, partial or ambiguous results are not absence.
 
 ### 6.7 Create Task PR (if needed)
 
-**Title format**: `<TASK-ID>: <task title>`
+Prepare `title` as `<TASK-ID>: <task title>` and `body` from verified evidence. Create a non-draft PR:
+
+```bash
+gh pr create --repo "$slug" --base master --head "agent/$taskId" --title "$title" --body "$body"
+```
+
+Repeat the lookup after the write, even on timeout. Checkpoint the verified PR URL with `PUBLISH_PENDING` before requesting review. If creation cannot be confirmed, preserve the checkpoint and report it, never blindly retry.
 
 **Body format**:
 ```markdown
@@ -347,7 +351,7 @@ gh api --paginate "repos/$slug/pulls" -f head="$owner:agent/$taskId" -f state=al
 
 - [x] Criterion 1
   **Evidence**: <validation result or test output>
-  
+
 - [x] Criterion 2
   **Evidence**: <validation result or test output>
 
@@ -357,7 +361,7 @@ gh api --paginate "repos/$slug/pulls" -f head="$owner:agent/$taskId" -f state=al
 - `<test command>`: <result>
 - Manual checks: <result>
 
-**Exit codes**: All validations passed (exit code 0)
+**Exit codes and findings**: <actual results, including any skipped optional checks>
 
 ### Limitations
 
@@ -370,10 +374,10 @@ Task tracking: TODO.md in master branch
 
 ### 6.8 Request Codex Review
 
-Before posting review request, read **all** existing PR comments:
+Only for a verified open task PR, read **all** existing PR comments before a write and after any interruption:
 
 ```bash
-gh api --paginate "repos/$slug/issues/$prNumber/comments"
+gh api --paginate --method GET "repos/$slug/issues/$prNumber/comments"
 ```
 
 Match the **entire** comment body `@codex review`. On an exact match, reuse its URL and checkpoint `Codex review request: confirmed` with `IN_REVIEW`. Do not post again. A failed or partial read is not evidence of absence.
@@ -395,13 +399,13 @@ After a write, read back all comments. Only a verified exact match permits `conf
 
 ## 7. Handle Failed Tasks
 
-If implementation or verification fails after max correction passes:
+For an unresolved implementation or verification failure:
 
-1. **Preserve worktree**: Do not delete or reset
-2. **Mark as FAILED** in TODO.md with reasons
-3. **Optionally push branch and create PR** (for user to inspect code)
-4. **Continue with other tasks**: Don't let one failure block unrelated work
-5. **Await explicit user direction** before retrying
+1. Preserve the task branch, worktree and edits. Do not reset, discard, commit the failed implementation, push it or open a PR for it.
+2. Checkpoint `FAILED` in the coordination worktree with the reason, attempt count, worktree path and failed or unavailable checks. Include that status in the processing backlog PR.
+3. Skip dependants and continue unrelated eligible tasks once the worker has exited and the checkpoint is safe. Retry this task only after explicit user direction.
+
+For a verified implementation with an incomplete push, PR or review request, keep `PUBLISH_PENDING` instead. Resume from the first unconfirmed step after reconciling remote state. Stop the session if its integrity or ability to checkpoint is in doubt.
 
 ---
 
@@ -433,7 +437,13 @@ Follow the coordination protocol before pushing the verified processing branch. 
 git -C "$coordination_worktree" push origin "refs/heads/backlog/$sessionId:refs/heads/backlog/$sessionId"
 ```
 
-Create or reuse one separate processing backlog PR with the session ID, base and implementation results. Never request Codex review on this PR. Keep checkpoints and report what to resume if publishing fails.
+Repeat the section 1.2 exact `backlog/$sessionId` lookup. Reuse only a matching open PR. On verified absence, prepare `title` and `body` with session ID, phase, base, task results and outstanding operations, then create the separate processing backlog PR:
+
+```bash
+gh pr create --repo "$slug" --base master --head "backlog/$sessionId" --title "$title" --body "$body"
+```
+
+Verify the PR head, target and URL by lookup even after apparent failure. Never request Codex review on this PR. Keep checkpoints and report what to resume if publishing fails.
 
 ### 8.3 Worktree Cleanup
 
@@ -464,15 +474,17 @@ Results:
 • Completed → IN_REVIEW: <count> tasks
   - <TASK-ID>: <PR URL>
   - <TASK-ID>: <PR URL>
+• PUBLISH_PENDING: <count> tasks (IDs, URLs and incomplete operations)
+• DONE / CLOSED: <counts> (IDs and PR URLs)
 • Failed: <count> tasks
-  - <TASK-ID>: <reason>
+  - <TASK-ID>: <reason and worktree path>
 • Skipped: <count> tasks (list IDs and reasons, including pending reassessments)
 
 Backlog PR: <URL or "not created">
 
 Next steps:
 1. Review and merge task PRs
-2. Address failed tasks or retry after changes
+2. Address failed tasks and explicitly authorize any retries
 3. Run /skill:backlog-refinement for next evaluation cycle
 ```
 

@@ -28,9 +28,21 @@ for phase in refinement process; do
     require_command 'git -C "$coordination_worktree" commit '
     require_command 'git -C "$coordination_worktree" diff --name-only "$baseCommit" HEAD'
     require_command 'git -C "$coordination_worktree" push origin "refs/heads/backlog/$sessionId:refs/heads/backlog/$sessionId"'
+    require_command 'gh api --paginate --method GET "repos/$slug/pulls" -f head="$owner:backlog/$sessionId" -f state=all'
+    require_command 'gh pr create --repo "$slug" --base master --head "backlog/$sessionId"'
     if [[ $phase == process ]]; then
+        require_command 'gh api --paginate --method GET "repos/$slug/pulls" -f head="$owner:agent/$taskId" -f state=all'
+        require_command 'gh api --paginate --method GET "repos/$slug/issues/$prNumber/comments"'
+        require_command 'gh pr create --repo "$slug" --base master --head "agent/$taskId"'
         require_command 'git -C "$coordination_worktree" add -- TODO.md docs/TODO-archive.md'
         require_command 'worktree add -b "agent/$taskId" "$task_worktree" "$baseCommit"'
+    fi
+
+    # gh api defaults to POST with -f, and the GitHub head filter is an exact match.
+    if grep '^gh api ' <<< "$commands" | grep -vF ' --method GET ' ||
+       grep -E '^gh api .*head=.*\*' <<< "$commands"; then
+        printf '%s: unsafe GitHub lookup\n' "$skill" >&2
+        exit 1
     fi
 
     # The caller may have master or an unrelated feature branch checked out.

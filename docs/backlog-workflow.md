@@ -76,7 +76,7 @@ $repo.backlog-worktrees/
 ### Discover sessions before writing
 
 1. Set `repo` to the canonical original checkout root. Check staged, unstaged and untracked files; stop if dirty. Derive `owner` and `slug` (`owner/repo`) from `origin`. Verify GitHub's default branch is `master`. Scope every `gh` call by API path or `--repo`. Stop on any failed or incomplete session lookup.
-2. Fetch `master`, `backlog/*` and `agent/*` from `origin`. Compare remote-tracking refs to live heads; a cached ref alone is not proof of a remote branch. Include registered worktrees and same-repository backlog PRs even when a branch was deleted. Never use a wildcard in GitHub's `head` parameter.
+2. Fetch `master`, `backlog/*` and `agent/*` from `origin`. Compare remote-tracking refs to live heads; a cached ref alone is not proof of a remote branch. Include registered worktrees and same-repository backlog PRs even when a branch was deleted. Use `--method GET` explicitly for API reads (`-f` otherwise selects POST). Never use a wildcard in GitHub's `head` parameter.
 
    ```bash
    git -C "$repo" fetch origin 'refs/heads/master:refs/remotes/origin/master' 'refs/heads/backlog/*:refs/remotes/origin/backlog/*' 'refs/heads/agent/*:refs/remotes/origin/agent/*'
@@ -214,13 +214,14 @@ Review the local diff and submit it through your normal PR workflow. Refinement 
    - Reads the fetched backlog, not local or unmerged task edits
    - Skips `NEW`, `NEEDS_REVIEW` and other ineligible entries without changing them
    - Verifies each candidate's own evaluation, merged dependencies and compatibility with other work
-   - Processes eligible tasks sequentially in file order:
+   - Runs eligible tasks sequentially in file order, checkpointing progress in a separate processing worktree:
      - Creates `agent/<TASK-ID>` worktree from frozen base
      - Delegates to isolated worker session
      - Verifies implementation against acceptance criteria
      - Commits changes and pushes branch
      - Creates task PR with validation results
-     - Adds `@codex review` comment
+     - Verifies or requests `@codex review` once per open task PR
+   - Publishes a separate processing backlog PR with status updates and any verified archive moves. Backlog PRs do not get Codex requests.
 
 3. **Review task PRs**: Check each PR's implementation and validation results
 
@@ -379,7 +380,7 @@ Deploy Node Exporter for the new Proxmox VM and configure Prometheus scraping.
 | `PUBLISH_PENDING` | Implementation verified, awaiting PR | IN_REVIEW |
 | `IN_REVIEW` | PR created with review request | DONE or CLOSED |
 | `DONE` | Task PR merged | Archived in docs/TODO-archive.md |
-| `FAILED` | Max correction attempts exceeded | Ready for manual retry |
+| `FAILED` | Implementation or verification could not finish | Preserve work; retry only with explicit user approval |
 | `CLOSED` | PR closed without merge | Terminal state |
 
 ---
@@ -439,8 +440,8 @@ kubectl apply --dry-run=client -f manifest.yaml  # K8s validation
 | **Dirty working tree** | Refinement or processing won't start | Review and finish local changes first |
 | **Missing or stale evaluation** | Processing skips the affected task | Run `/skill:backlog-refinement` and merge its findings |
 | **No READY tasks** | Refinement enters interactive mode | Answer questions, update TODO.md |
-| **Worker fails validation** | Status: FAILED after 2 attempts | Preserve worktree, manual intervention needed |
-| **GitHub API error** | Can't create/comment on PR | Check `gh auth status` |
+| **Unresolved worker failure** | `FAILED` after at most one initial attempt and two corrections | Preserve work, never publish the failed implementation; continue unrelated tasks |
+| **GitHub write uncertain** | Verified task remains `PUBLISH_PENDING` | Reconcile the exact remote state before retrying; do not repeat the worker |
 | **Base commit drift** | Session base differs from master | Check compatibility per task; pause affected work and preserve edits |
 
 ### Recovery Procedures

@@ -167,15 +167,18 @@ git -C "$coordination_worktree" push origin "refs/heads/backlog/$sessionId:refs/
 Before creating a PR, search for existing ones with the exact head:
 
 ```bash
-gh api --paginate "repos/$slug/pulls" -f head="$owner:backlog/$sessionId" -f state=all
+gh api --paginate --method GET "repos/$slug/pulls" -f head="$owner:backlog/$sessionId" -f state=all
 ```
 
-- **If found**: Reuse existing PR, update its description if needed
-- **If not found**: Create new non-draft PR
+Reuse only a single **open** PR with verified repository, `master` base, exact head and published SHA. Never update or recreate a merged or closed PR. Stop on ambiguous, failed or partial reads. Only a successful lookup proving absence permits creation.
 
 ### 4.3 Create PR (if needed)
 
-**Title format**: `backlog: evaluation session <session-id>`
+Use `title` = `backlog: evaluation session <session-id>` and the `body` below for a non-draft PR. Never request Codex review on a backlog PR.
+
+```bash
+gh pr create --repo "$slug" --base master --head "backlog/$sessionId" --title "$title" --body "$body"
+```
 
 **Body format**:
 ```markdown
@@ -211,10 +214,7 @@ Once merged, run `/skill:backlog-process` to begin implementing READY tasks.
 
 ### 4.4 Verify PR Creation
 
-After creating or reusing the PR:
-1. Record PR URL and number
-2. Verify PR is targeting `master` (or configured default branch)
-3. Confirm TODO.md diff shows evaluation changes only
+Repeat the exact lookup after creation, even after an apparent failure. Verify the head SHA, target `master` and `TODO.md`-only PR diff. Report the URL and number. If publication cannot be confirmed, preserve the worktree and local checkpoints and report the incomplete step; never blindly retry.
 
 ---
 
