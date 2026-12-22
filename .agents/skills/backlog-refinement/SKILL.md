@@ -16,56 +16,24 @@ Follow `AGENTS.md` in every phase. Never push to `master`, force-push, deploy, a
 
 ### 1.1 Verify Environment
 
-1. **Start from root checkout**: Work from the original repository root (not a task worktree). Check:
-   - Git status (staged, unstaged, untracked files)
-   - Git identity configured
-   - GitHub CLI (`gh`) authenticated
-   - `origin` remote points to correct repository
-   
-2. **Stop if dirty**: Do not proceed if the original checkout has uncommitted changes. Do not stash, reset, or switch the original checkout.
-
-3. **Fetch and verify**: Fetch `origin` including `backlog/*` and `agent/*` heads. Verify GitHub's default branch (`master` here). Confirm `TODO.md` is tracked in the remote default branch.
-
-4. **Scope all `gh` calls**: Use explicit `--repo` flag or API path targeting the repository behind `origin`.
+Read and follow **Coordination protocol** in `docs/backlog-workflow.md` before doing any work. Use phase `refinement`. Start from the clean original repository root (`repo`); never edit, stage, commit, switch, stash or reset there. Verify Git identity, `gh` authentication, `origin`, GitHub's default branch (`master`) and the tracked backlog. Use the verified `owner` and `slug` for every GitHub operation.
 
 ### 1.2 Check for Active Sessions
 
-List local and remote `backlog/*` branches, `git worktree list --porcelain`, and GitHub PRs in all states:
+After fetching, inventory local and remote refs and registered worktrees. For each distinct session ID, query its exact same-repository head across all states:
 
 ```bash
-git branch -a | grep '^ *backlog/'
-git worktree list --porcelain
-gh api --paginate --method GET "repos/$slug/pulls" -f head="$owner:backlog/*" -f state=all
+git -C "$repo" for-each-ref --format='%(refname)' refs/heads/backlog/ refs/remotes/origin/backlog/
+git -C "$repo" worktree list --porcelain
+# Repeat for each sessionId from the coordination protocol.
+gh api --paginate --method GET "repos/$slug/pulls" -f head="$owner:backlog/$sessionId" -f state=all
 ```
 
-**Active session indicators:**
-- A `backlog/*` branch without a PR
-- An open backlog PR with uncommitted changes in its worktree
-- A coordination worktree with unpublished state
-
-**Resume if active**: If any exist, resume that session—do not start a parallel one.
-
-**Blockers requiring manual resolution:**
-- Multiple candidate sessions
-- Divergent refs or changes ahead of a merged backlog PR's final head
-- Closed-unmerged backlog PR
-
-Ask the user rather than picking one arbitrarily.
+An open backlog PR is active even when clean. A branch without a PR or unpublished state is also active. Resume only a single verified refinement session, reusing its worktree, ID and recorded `Base commit`. Do not start a parallel session. Stop on unknown state, competing sessions, a different phase, divergence or a closed-unmerged PR. Never reuse a merged session.
 
 ### 1.3 Create New Session (if none active)
 
-1. **Freeze base SHA**: Record `git rev-parse origin/master` as `BaseCommit`.
-
-2. **Generate session ID**: Use timestamp format (e.g., `20261221`). Check for collisions with existing `backlog/*` branches. Add counter suffix if needed (`20261221-1`).
-
-3. **Create coordination worktree**:
-   ```bash
-   git worktree add -b "backlog/$sessionId" "$repo.backlog-worktrees/backlog/$sessionId" "$baseCommit"
-   ```
-   
-   Worktrees are siblings of original checkout under `$repo.backlog-worktrees/`. Verify canonical paths and registered worktrees before use.
-
-4. **Copy TODO.md**: Read `TODO.md` from the coordination worktree (starts identical to base).
+Freeze the fetched `origin/master` SHA as `baseCommit` and choose a new `sessionId` per the protocol. Evaluate `git -C "$repo" show "$baseCommit:TODO.md"` read-only first. On resume use the coordination copy and check it against fetched requirements. Do not create a branch just to report no actionable tasks.
 
 ---
 
@@ -145,9 +113,20 @@ If no tasks are `READY`, go directly to section 5.1 **before** committing or pub
 
 ### 3.1 Checkpoint During Evaluation
 
-Edit **only** the coordination worktree's `TODO.md`. Commit after:
-- Completing evaluation of the backlog
-- Any consequential change or recovery from failure
+Only for a new session with changes to publish, verify the unused sibling path and create the coordination worktree from the FrozenBase:
+
+```bash
+coordination_worktree="$repo.backlog-worktrees/backlog/$sessionId"
+git -C "$repo" worktree add -b "backlog/$sessionId" "$coordination_worktree" "$baseCommit"
+```
+
+Edit only that worktree's `TODO.md`. Include the `## Backlog session` metadata with the first evaluation checkpoint. Review the staged diff and commit only verified changes. On resume skip completed steps, including an already published evaluation.
+
+```bash
+git -C "$coordination_worktree" add -- TODO.md
+git -C "$coordination_worktree" diff --cached
+git -C "$coordination_worktree" commit -m "$message" -- TODO.md
+```
 
 **Commit message format**:
 ```
@@ -166,10 +145,10 @@ NEEDS_BREAKDOWN: <count>
 Before pushing, verify the coordination branch contains **only** `TODO.md` changes:
 
 ```bash
-git -C "$coordination_worktree" diff --name-only HEAD~1
+git -C "$coordination_worktree" diff --name-only "$baseCommit" HEAD
 ```
 
-Stop if other files are included. This is a refinement-only skill—no implementation artifacts belong here.
+Stop if other files are included or if upstream edits invalidate the evaluation. Never create an empty PR.
 
 ---
 
@@ -177,13 +156,11 @@ Stop if other files are included. This is a refinement-only skill—no implement
 
 ### 4.1 Push Coordination Branch
 
-Push the `backlog/<session-id>` branch:
+Recheck the exact head, remote ref and PR before pushing as required by the coordination protocol. Skip an identical SHA; stop on unexpected divergence, closed or merged sessions, or lookup failure.
 
 ```bash
-git push origin "refs/heads/backlog/$sessionId:refs/heads/backlog/$sessionId"
+git -C "$coordination_worktree" push origin "refs/heads/backlog/$sessionId:refs/heads/backlog/$sessionId"
 ```
-
-Skip if remote HEAD already matches local verified SHA. Stop on unexpected divergence.
 
 ### 4.2 Look Up Existing PR
 
@@ -270,9 +247,7 @@ If evaluation finds **no tasks with status READY**, including when reassessments
 
 2. **Suggest next steps**: Recommend user edits to TODO.md or suggest running refinement again after changes.
 
-3. **Do not commit or push**: Leave TODO.md uncommitted in the coordination worktree for user inspection if needed, but don't pollute Git history with non-actionable evaluations.
-
-4. **Clean up worktree** (optional): Offer to remove the coordination worktree since no PR will be created.
+3. **Do not commit or push**: Report the findings without creating a new coordination branch. Preserve any resumed worktree and checkpoints unchanged.
 
 ### 5.2 Partial Readiness
 

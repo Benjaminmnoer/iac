@@ -18,53 +18,37 @@ Follow `AGENTS.md` in every phase. Never push to `master`, force-push, deploy, a
 
 ### 1.1 Verify Environment
 
-1. **Start from root checkout**: Work from the original repository root (not a task worktree). Check:
-   - Git status clean (no uncommitted changes)
-   - Git identity configured
-   - GitHub CLI (`gh`) authenticated
-   - `origin` remote points to correct repository
-
-2. **Fetch and verify default branch**:
-   ```bash
-   git fetch origin master
-   ```
-   
-3. **Freeze the fetched base** for a new session and verify its backlog exists:
-   ```bash
-   baseCommit=$(git rev-parse --verify origin/master)
-   git show "$baseCommit:TODO.md"
-   ```
-   Stop if the fetch or either read fails. Never substitute a local edit or an open refinement PR. On resume, keep the recorded base and check compatibility with the fetched target.
+Read and follow **Coordination protocol** in `docs/backlog-workflow.md` before doing any work. Use phase `processing`. Start from the clean original repository root (`repo`); never edit, stage, commit, switch, stash or reset there. Verify Git identity, `gh` authentication, `origin`, GitHub's default branch (`master`), Bash, Pi print-mode flags and the worker files. Use the verified `owner` and `slug` for every GitHub operation.
 
 ### 1.2 Check for Active Sessions
 
-List local and remote `agent/*` branches, worktrees, and GitHub PRs:
+After fetching, inventory local and remote refs and all worktrees. For each distinct session and task ID, query the exact same-repository head across all states:
 
 ```bash
-git for-each-ref --format='%(refname:short)' refs/heads/agent/ refs/remotes/origin/agent/
-git worktree list --porcelain
-# For each task ID, regardless of category:
+git -C "$repo" for-each-ref --format='%(refname)' refs/heads/backlog/ refs/remotes/origin/backlog/ refs/heads/agent/ refs/remotes/origin/agent/
+git -C "$repo" worktree list --porcelain
+# Repeat for each sessionId, then each taskId.
+gh api --paginate --method GET "repos/$slug/pulls" -f head="$owner:backlog/$sessionId" -f state=all
 gh api --paginate --method GET "repos/$slug/pulls" -f head="$owner:agent/$taskId" -f state=all
 ```
 
-**Resume scenarios:**
-- Existing `agent/<TASK-ID>` branch with incomplete work (verify TODO.md status is `IN_PROGRESS` or `PUBLISH_PENDING`)
-- Task worktree with uncommitted changes
-- Open task PR without review request completed
+An open backlog PR is active even when clean. A branch without a PR or unpublished state is also active. Resume only a single verified processing session. Stop on unknown session state, competing sessions, a different phase, divergence or a closed-unmerged backlog PR. Never reuse a merged session.
 
-**Do not duplicate**: Reconcile an existing branch, worktree or PR with the recorded task and merged requirements before resuming. Never resume implementation for `NEW` or `NEEDS_REVIEW`. If ownership or remote state is unclear, preserve the work and skip that task.
+For a new session, freeze the fetched `origin/master` SHA as `baseCommit` and choose a fresh `sessionId` per the protocol. On resume reuse the existing coordination worktree, ID and recorded `Base commit`; never substitute today's master. Read `git -C "$repo" show "$baseCommit:TODO.md"` for assignments. Use the coordination copy for progress, not authorization.
 
-### 1.3 Generate Session ID
+### 1.3 Reconcile before selecting work
 
-Use timestamp format (e.g., `20261221`). Check for collisions with existing session branches. Add counter suffix if needed (`20261221-1`).
+Check every existing task ref, registered worktree and PR against the task ID, repository, `master` base, exact head and recorded implementation SHA. Repeat on resume, before remote writes and at session end. Never treat a failed lookup as an empty result. Apply verified transitions via section 3 checkpoints, even when there are no new `READY` tasks.
 
-Record session metadata:
-```
-Session ID: <session-id>
-Base commit: <baseCommit>
-Start time: <ISO timestamp>
-TODO.md SHA: <sha from master>
-```
+| Verified task PR state | Action |
+| --- | --- |
+| Merged, including squash merges | Record PR URL, final head and merge SHA, mark `DONE` and archive per section 8. Never recreate. |
+| Closed without merge | Record `CLOSED` and the URL. Do not reopen, recreate, push or comment. |
+| Open with an exact verified review request | Record both URLs, `confirmed` and `IN_REVIEW`. Leave the implementation alone. |
+| Open without a verified request | Keep an owned, verified implementation `PUBLISH_PENDING`. Resume only section 6.8, not the worker. |
+| Unknown, conflicting or multiple matches | Preserve all work, report the discrepancy and skip the task pending user direction. |
+
+With no matching PR, only resume an attributed `IN_PROGRESS` worktree or a verified `PUBLISH_PENDING` commit at the first incomplete step. A missing previously recorded PR, unexplained ref, unexpected head, or remote/local mismatch requires investigation, not another branch or PR. Never reset terminal states or retry `FAILED` without explicit direction. Do not resume implementation for `NEW` or `NEEDS_REVIEW`.
 
 ---
 
@@ -72,7 +56,7 @@ TODO.md SHA: <sha from master>
 
 ### 2.1 Parse TODO.md
 
-Read the frozen `TODO.md` from section 1.1. Parse only the `## Tasks` section, in file order. Each task ends at the next task or higher-level heading. Match status metadata and evaluation evidence **within that task**, not across the document.
+Read the frozen `TODO.md` from section 1.2. Parse only the `## Tasks` section in file order. Each task ends at the next task or higher-level heading. Match status metadata and evaluation evidence **within that task**, not across the document. Exclude work already claimed, published or completed according to the coordination checkpoints and section 1.3; a stale `READY` on master never overrides them.
 - Format: `### ID — Title` or `### ID - Title`
 - Skip outline section and `TASK-XXX` examples
 - Extract: ID, status, dependencies, description, acceptance criteria, evaluation findings
@@ -115,21 +99,24 @@ If the selected task is no longer authorized, its requirements or evaluation cha
 
 Process only the eligible `READY` tasks from section 2, **one at a time** in file order. Complete each task's full lifecycle before starting the next: delegate → verify → commit → publish → update TODO.md.
 
-### 3.1 Pre-Delegation Checkpoint
+### 3.1 Coordination worktree and checkpoints
 
-Before starting task `<TASK-ID>`, complete sections 2.2–2.4. Use the merged task definition, not an unmerged local version. Preserve all unrelated entries.
+Only when a task or reconciliation needs a first checkpoint, create a **new** processing session's branch at the FrozenBase. Verify the sibling path and ref are unused first. On resume reuse the existing coordination worktree; never run `-b` again.
 
-1. **Update TODO.md locally** (in original checkout):
-   - Change status from `READY` to `IN_PROGRESS`
-   - Record: starting SHA, attempt number (1), session ID
-   
-2. **Checkpoint commit** (original checkout only, will be squashed later):
-   ```bash
-   git add TODO.md
-   git commit -m "backlog: mark <TASK-ID> as IN_PROGRESS"
-   ```
+```bash
+coordination_worktree="$repo.backlog-worktrees/backlog/$sessionId"
+git -C "$repo" worktree add -b "backlog/$sessionId" "$coordination_worktree" "$baseCommit"
+```
 
-3. **Confirm compatibility** again before launching the worker (section 2.4).
+All tracking edits and checkpoints belong in `$coordination_worktree/TODO.md`, never the original checkout or task worktree. Include the `## Backlog session` metadata with the first change. Preserve unrelated entries. Review staged changes and commit each transition, attempt, publication step or failure before continuing. Stop if a checkpoint fails.
+
+```bash
+git -C "$coordination_worktree" add -- TODO.md
+git -C "$coordination_worktree" diff --cached
+git -C "$coordination_worktree" commit -m "backlog: $taskId $transition" -- TODO.md
+```
+
+Before first delegation, complete section 2 and checkpoint `IN_PROGRESS`, starting SHA, session ID and attempt 1. On resume recover the attempt count and existing work, not a fresh allowance. Recheck compatibility before launching.
 
 ---
 
@@ -140,7 +127,8 @@ Before starting task `<TASK-ID>`, complete sections 2.2–2.4. Use the merged ta
 Create task branch from **FrozenBase** (not current HEAD):
 
 ```bash
-git worktree add -b "agent/$taskId" "$repo.backlog-worktrees/agent/$taskId" "$baseCommit"
+task_worktree="$repo.backlog-worktrees/agent/$taskId"
+git -C "$repo" worktree add -b "agent/$taskId" "$task_worktree" "$baseCommit"
 ```
 
 **Worktree location**: All worktrees are siblings of original checkout under `$repo.backlog-worktrees/`.
@@ -216,17 +204,15 @@ For unresolved failures after corrections: preserve worktree, mark `FAILED` with
 After worker returns, inspect the task worktree:
 
 ```bash
-cd "$repo.backlog-worktrees/agent/$taskId"
-git status
-git diff
-git diff --cached
-ls -la (check for untracked files)
+git -C "$task_worktree" status --short --untracked-files=all
+git -C "$task_worktree" diff
+git -C "$task_worktree" diff --cached
 ```
 
 **Confirm**:
 - ✅ No unauthorized staging (worker should NOT stage changes)
 - ✅ No commits created by worker (coordinator commits only)
-- ✅ No TODO.md or backlog edits in task worktree
+- ✅ No edits to `TODO.md` or `docs/TODO-archive.md` in the task worktree
 - ✅ Changes are scoped to the task only (no unrelated modifications)
 - ✅ Untracked files are expected artifacts (not secrets, credentials, temp files)
 
@@ -276,22 +262,22 @@ Document results:
 Stage **explicit task paths only** (not `.` or wildcards):
 
 ```bash
-cd "$repo.backlog-worktrees/agent/$taskId"
-git add <specific-file-1> <specific-file-2>
-git diff --cached  # review staged changes
+# taskPaths is a nonempty Bash array of explicitly reviewed paths.
+git -C "$task_worktree" add -- "${taskPaths[@]}"
+git -C "$task_worktree" diff --cached
 ```
 
 **Verify staged diff** contains only authorized task changes. Reject if:
-- TODO.md is staged (coordinator manages that)
+- `TODO.md` or `docs/TODO-archive.md` is staged (coordinator manages both)
 - Unrelated files included
 - Secrets or credentials exposed
 
 ### 6.2 Checkpoint Commit Intent
 
-Before committing, checkpoint passed checks and intent:
+Before committing, checkpoint the task branch, parent SHA, staged tree (`git -C "$task_worktree" write-tree`), passed checks and intent in the coordination copy under the task's `#### Implementation`:
 
 ```markdown
-## Verification Complete for <TASK-ID>
+**Verification complete for <TASK-ID>**
 
 Staged files: <list>
 Acceptance criteria: <passed/failed summary>
@@ -304,7 +290,7 @@ Ready to commit: yes/no
 Commit with descriptive message including task ID:
 
 ```bash
-git commit -m "<TASK-ID>: <concise description of change>"
+git -C "$task_worktree" commit -m "$taskId: $summary"
 ```
 
 **Example**:
@@ -314,27 +300,19 @@ DEV-002: add validation scripts for terraform, ansible, kubernetes
 
 **Verify commit contains only authorized changes**:
 ```bash
-git show --name-only HEAD
+git -C "$task_worktree" show --name-only HEAD
 ```
 
-### 6.4 Update TODO.md (Original Checkout)
+### 6.4 Checkpoint the verified implementation
 
-In the **original checkout** (not task worktree):
-
-1. Change status from `IN_PROGRESS` to `PUBLISH_PENDING`
-2. Record: implementation SHA, commit message summary, validation results
-3. Commit TODO.md separately:
-   ```bash
-   git add TODO.md
-   git commit -m "backlog: mark <TASK-ID> as PUBLISH_PENDING"
-   ```
+If interrupted after commit, compare the branch, parent SHA and tree against the recorded intent. Recheck the diff and validation before adopting a match; never commit twice. Stop on a mismatch. Checkpoint `PUBLISH_PENDING`, the full implementation SHA, summary and validation evidence in the coordination worktree. Recheck sections 1.3 and 2.4 before publishing or resuming publication.
 
 ### 6.5 Push Task Branch
 
 Push `agent/<TASK-ID>` branch to remote:
 
 ```bash
-git push origin "refs/heads/agent/$taskId:refs/heads/agent/$taskId"
+git -C "$task_worktree" push origin "refs/heads/agent/$taskId:refs/heads/agent/$taskId"
 ```
 
 - Skip if remote HEAD already equals verified SHA
@@ -398,29 +376,20 @@ Before posting review request, read **all** existing PR comments:
 gh api --paginate "repos/$slug/issues/$prNumber/comments"
 ```
 
-**Match entire body `@codex review`**:
-- If exact match found: reuse existing comment URL, mark as `IN_REVIEW`
-- If no match and no prior request: post exactly `@codex review`
+Match the **entire** comment body `@codex review`. On an exact match, reuse its URL and checkpoint `Codex review request: confirmed` with `IN_REVIEW`. Do not post again. A failed or partial read is not evidence of absence.
 
-```bash
-gh pr comment "$prNumber" --repo "$slug" --body '@codex review'
-```
+If no match exists, check the last durable checkpoint for this specific PR:
 
-**Verify comment posted**: Read back comments to confirm exact body exists, record URL, set status to `IN_REVIEW`.
+- **No prior attempt or `pending`** (GitHub definitively rejected a previous write): checkpoint `Codex review request: unconfirmed` and the PR URL in the coordination worktree **before** posting. Keep `PUBLISH_PENDING`. Only after that commit succeeds, post once:
 
-**Do not wait for or act on Codex feedback**. Leave review for user.
+  ```bash
+  gh pr comment "$prNumber" --repo "$slug" --body '@codex review'
+  ```
 
-**Handle uncertainty**: If GitHub rejected write or result uncertain, record as `pending` for retry. If interrupted, keep `unconfirmed` and ask user before reposting.
+- **`unconfirmed`** (interruption, timeout or unknown result): re-read all pages. If still absent, ask the user before reposting. Never downgrade uncertainty to `pending`.
+- **`confirmed` but missing**: flag the disappeared comment and ask the user; never silently replace it.
 
-### 6.9 Update TODO.md Final Status
-
-In **original checkout**, update task status:
-
-- Change from `PUBLISH_PENDING` to `IN_REVIEW`
-- Record PR URL, review request status
-- Commit TODO.md changes
-
-**Do NOT merge TODO.md commits yet**: Accumulate all task completions, then publish a single backlog PR at session end.
+After a write, read back all comments. Only a verified exact match permits `confirmed` and `IN_REVIEW`; record the comment URL. Checkpoint `pending` only for a definite rejection. Otherwise retain `unconfirmed` and `PUBLISH_PENDING`. Do not wait for or act on feedback.
 
 ---
 
@@ -440,33 +409,31 @@ If implementation or verification fails after max correction passes:
 
 ### 8.1 Final TODO.md Update
 
-After processing all READY tasks (or hitting blockers):
+Reconcile again (section 1.3). Checkpoint any remaining changes in the coordination worktree. Only after verifying the task PR merged, move the **entire** `DONE` entry, including decisions, evaluation, implementation and PR evidence, to `docs/TODO-archive.md` there. Create the archive if necessary. Check IDs before moving: never duplicate or overwrite archived content; ask about conflicts. Leave `CLOSED` entries in place.
 
-1. **Update TODO.md** in original checkout with final status of all processed tasks
-2. **Move completed tasks to archive**: For tasks with `DONE` status (merged PRs), move entire task entry to `docs/TODO-archive.md`:
-   ```markdown
-   ## Archived Tasks
-   
-   ### <TASK-ID> — <Title>
-   <full task content including evaluation and implementation>
-   **Archived**: <date>
-   **PR**: <URL>
-   ```
+For an archive move, review and commit both paths atomically:
 
-3. **Commit TODO.md changes** with summary message:
-   ```bash
-   git commit -m "backlog: complete session <session-id>, processed <count> tasks"
-   ```
+```bash
+git -C "$coordination_worktree" add -- TODO.md docs/TODO-archive.md
+git -C "$coordination_worktree" diff --cached
+git -C "$coordination_worktree" commit -m "backlog: archive merged tasks" -- TODO.md docs/TODO-archive.md
+```
 
 ### 8.2 Push Backlog Updates
 
-Push TODO.md changes to a new or existing backlog branch:
+Review the whole session diff against the FrozenBase, not just the last checkpoint. Allow only `TODO.md` and, for verified archive moves, `docs/TODO-archive.md`. Stop on conflicts with upstream changes or any unexpected paths.
 
 ```bash
-git push origin "refs/heads/backlog/$sessionId:refs/heads/backlog/$sessionId"
+git -C "$coordination_worktree" diff --name-only "$baseCommit" HEAD
 ```
 
-Create or update backlog PR (similar to refinement skill but with implementation results).
+Follow the coordination protocol before pushing the verified processing branch. Skip identical remote heads; stop on divergence, unknown, closed or merged state.
+
+```bash
+git -C "$coordination_worktree" push origin "refs/heads/backlog/$sessionId:refs/heads/backlog/$sessionId"
+```
+
+Create or reuse one separate processing backlog PR with the session ID, base and implementation results. Never request Codex review on this PR. Keep checkpoints and report what to resume if publishing fails.
 
 ### 8.3 Worktree Cleanup
 
@@ -477,7 +444,7 @@ Create or update backlog PR (similar to refinement skill but with implementation
 
 **Safe removal**:
 ```bash
-git worktree remove "$repo.backlog-worktrees/agent/$taskId"
+git -C "$repo" worktree remove "$task_worktree"
 ```
 
 **Do NOT use force**. Leave all other worktrees and branches alone.

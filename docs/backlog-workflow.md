@@ -51,27 +51,50 @@ Nothing automatically starts the next stage. Merge captured tasks before refinin
 
 #### Process Skill (`backlog-process`)
 - **Owns**: Task implementation coordination, worker delegation, task PR creation
-- **Creates**: `agent/<TASK-ID>` branches for each eligible READY task
+- **Creates**: Its own `backlog/<session-id>` coordination branch and an `agent/<TASK-ID>` branch for each eligible task.
 - **Requires**: Each selected task's own current evaluation and `READY` status merged to `master`, with dependencies satisfied and no conflicts
-- **Stops at**: Task PRs created with @codex review comments
+- **Stops at**: Verified task PRs with review requests and a separate processing backlog PR for tracking changes.
 
 #### Worker Agent
 - **Owns**: Task implementation and testing in isolated worktree
 - **Never**: Reads/modifies `TODO.md`, stages/commits changes, interacts with Git remotes or GitHub
 - **Spawned by**: Process skill via `run-worker.sh`
 
-### Worktree Structure
+## Coordination protocol
 
-```
-$repo/                                    # Original checkout (master)
-$repo.backlog-worktrees/                  # Isolated worktrees directory
-├── backlog/<session-id>/                 # Refinement coordination worktree
-│   └── TODO.md                           # Only file modified here
-└── agent/<TASK-ID>/                      # Task implementation worktrees
-    └── [task files]                      # Actual code changes
+Both `/skill:backlog-refinement` and `/skill:backlog-process` must follow this protocol. Run **one coordinator at a time**. Each phase has its own session ID, FrozenBase and backlog PR. A merged refinement branch is never the processing branch. `/skill:backlog-add` uses neither.
+
+```text
+$repo/                                    # Original checkout: leave branch, index and files untouched
+$repo.backlog-worktrees/
+├── backlog/<session-id>/                 # Coordination worktree for one phase
+│   ├── TODO.md                           # All checkpoints
+│   └── docs/TODO-archive.md              # Only processing may move verified merged tasks here
+└── agent/<TASK-ID>/                      # Implementation only, from processing's FrozenBase
 ```
 
-### Session Lifecycle
+### Discover sessions before writing
+
+1. Set `repo` to the canonical original checkout root. Check staged, unstaged and untracked files; stop if dirty. Derive `owner` and `slug` (`owner/repo`) from `origin`. Verify GitHub's default branch is `master`. Scope every `gh` call by API path or `--repo`. Stop on any failed or incomplete session lookup.
+2. Fetch `master`, `backlog/*` and `agent/*` from `origin`. Compare remote-tracking refs to live heads; a cached ref alone is not proof of a remote branch. Include registered worktrees and same-repository backlog PRs even when a branch was deleted. Never use a wildcard in GitHub's `head` parameter.
+
+   ```bash
+   git -C "$repo" fetch origin 'refs/heads/master:refs/remotes/origin/master' 'refs/heads/backlog/*:refs/remotes/origin/backlog/*' 'refs/heads/agent/*:refs/remotes/origin/agent/*'
+   git -C "$repo" ls-remote --heads origin master 'backlog/*' 'agent/*'
+   gh api --paginate --method GET "repos/$slug/pulls" -f state=all --jq '.[] | select(.head.ref | startswith("backlog/")) | [.head.repo.full_name, .head.ref, .number]'
+   ```
+
+3. Use the skill's exact-head lookup for each distinct candidate. Verify head repository, branch, SHA and base before adopting a PR. An open PR is active even with a clean worktree. A branch without a PR, a dirty coordination worktree or unpublished commits also require recovery. A merged session is historical only when all remaining heads are accounted for by its final PR head and the worktree is clean, including after a squash merge. Do not rely on ancestry from `master` alone.
+4. Stop and ask about multiple candidates, unresolved closed-unmerged PRs, unexpected changes beyond a merged head, conflicting refs or unclear ownership. Resume only the matching phase; if another phase owns the active session, report it and stop. Never start a competing session.
+
+### Establish or recover the FrozenBase
+
+- **New:** Choose an unused `sessionId` (UTC date, then a numeric suffix on collisions). Check historical heads and PRs too. Set `baseCommit` to the full SHA from `git -C "$repo" rev-parse --verify origin/master`. Confirm `TODO.md` is tracked there. Check canonical sibling paths and registered worktrees before creating anything. Make no metadata-only commits.
+- **First checkpoint:** In the coordination copy of `TODO.md`, replace any prior session metadata with one `## Backlog session` section above the task outline. Record `Session ID`, `Phase` (`refinement` or `processing`), `Target` (`master`), `Base commit` (full SHA) and `Started` (UTC). Commit this with the first substantive change. A section inherited from a previous merge does not identify a live session.
+- **Resume:** Match the session ID and phase to its branch and coordination checkpoint. Verify the base against the first session commit's parent. Reuse the registered worktree, or attach its existing branch at a verified unused path without `-b`. For a verified remote-only branch, track its exact ref. Fast-forward only a clean, strictly behind worktree. Recover a pre-checkpoint base only if the untouched branch start can be established. If uncertain, preserve edits and ask; never reset, rebase or stash to force a match.
+- **Publish:** Before any push, verify the coordination worktree is on `backlog/$sessionId`, is clean and contains only allowed changes across the **entire** session. Re-fetch the target and check for conflicting backlog edits. Recheck the live branch SHA and its exact PR in all states. Push only an absent new ref or an expected fast-forward, without force. Skip identical heads. Never push to a merged or closed session or treat API errors as absence. Check the original checkout is unchanged at the end.
+
+## Session Lifecycle
 
 ```mermaid
 graph TD
@@ -370,8 +393,8 @@ Key terms defined in `GLOSSARY.md`:
 - **BacklogTask**: A tracked unit of planned work with a permanent ID
 - **ReadyTask**: A task with a current evaluation and `READY` status merged to `master`
 - **FrozenBase**: Git SHA of origin/master when session starts; task branches derive from this
-- **BacklogSession**: A refinement+processing pair with unique session ID
-- **CoordinationWorktree**: Worktree for managing TODO.md (backlog/<session-id>)
+- **BacklogSession**: One independently resumable run of either refinement or processing
+- **CoordinationWorktree**: Isolated backlog checkpoints and, during processing, verified archive moves
 - **TaskWorktree**: Worktree for implementing tasks (agent/<TASK-ID>)
 - **CompatibilityCheck**: Pre-delegation verification that upstream hasn't changed significantly
 
@@ -422,23 +445,9 @@ kubectl apply --dry-run=client -f manifest.yaml  # K8s validation
 
 ### Recovery Procedures
 
-1. **Interrupted refinement session**:
-   ```bash
-   git worktree list --porcelain  # Find active backlog/<session-id> worktrees
-   # Re-run /skill:backlog-refinement - will auto-detect and resume
-   ```
+Re-run the same skill from the original checkout. Follow the [coordination protocol](#coordination-protocol). Recover the ID, phase and FrozenBase from `## Backlog session` in the coordination branch's `TODO.md`, not today's `master`. Local-only checkpoints and uncommitted worker edits require the same clone.
 
-2. **Interrupted processing session**:
-   ```bash
-   git worktree list --porcelain  # Find agent/<TASK-ID> worktrees
-   git branch -a | grep "agent/"  # Check for existing task branches
-   # Re-run /skill:backlog-process - will resume from checkpoint
-   ```
-
-3. **Lost coordination state**:
-   - Base commit recoverable from TODO.md evaluation section
-   - PR history available on GitHub
-   - Local worktrees contain actual changes
+For processing, compare each checkpoint to the task branch, worktree and exact PR. A merged PR becomes `DONE` and is archived once; closed without merge becomes `CLOSED`. An open PR stays `PUBLISH_PENDING` until the exact `@codex review` comment is confirmed. Record `unconfirmed` before sending, `pending` only for definite rejection, and `confirmed` with the verified URL on success. If a write is uncertain or a verified comment disappears, re-read all pages and ask before reposting.
 
 ---
 
