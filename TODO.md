@@ -1,19 +1,7 @@
 # Development backlog
 
 Add tasks under **Tasks** using a unique `### ID — Title` heading and a description.
-The outline and `TASK-XXX` placeholders are examples, not runnable tasks. See the
-[backlog workflow](README.md#development-backlog) for all fields and usage. Keep
-original requirements and user answers; the coordinator appends findings and state.
-
-## Evaluation
-
-- Status: COMPLETE
-- Session: 20261219T230000Z
-- Target branch: master
-- Base commit: a342ec3f08222d863c5d153f33f4ff41f04f70cc
-- Evaluated against: a342ec3f08222d863c5d153f33f4ff41f04f70cc (origin/master)
-- Last evaluated: 2026-12-19T23:30:00Z
-- User clarifications received: Yes
+The outline and `TASK-XXX` placeholders are examples, not runnable tasks.
 
 ## Task outline
 
@@ -59,9 +47,9 @@ Suggest structure of todo.md, prompt to agent and if any agent skills are needed
 
 **User decision**: [B] Keep as documentation task to verify end-to-end workflow works.
 
-**Architecture analysis**: Workflow infrastructure exists in `.pi/skills/backlog/`:
-- `SKILL.md` - coordinator instructions
-- `run-worker.sh` - worker launcher script
+**Architecture analysis**: Workflow infrastructure split into two skills in `.agents/skills/`:
+- `backlog-refinement/` — Task evaluation and analysis skill
+- `backlog-process/` — Implementation coordination skill with worker launcher
 
 **Implementation plan**: Verify existing skills match described workflow, document gaps/improvements, create example usage docs, verify TODO.md structure supports workflow.
 
@@ -70,29 +58,33 @@ Suggest structure of todo.md, prompt to agent and if any agent skills are needed
 **Verification Results:**
 
 ✅ **Infrastructure verified complete:**
-- Coordinator Skill: `.pi/skills/backlog/SKILL.md` (81 lines)
-- Worker Launcher: `.pi/skills/backlog/run-worker.sh` (executable, with input validation)
-- Worker Template: `.pi/skills/backlog/worker.md` (15 lines)
-- Test Suite: `.pi/skills/backlog/run-worker.test.sh`
-- Agent Validation Skills: `terraform-validation`, `ansible-validation`, `kubernetes-manifest-validation`
+- Refinement Skill: `.agents/skills/backlog-refinement/SKILL.md`
+- Process Skill: `.agents/skills/backlog-process/SKILL.md`
+- Worker Launcher: `.agents/skills/backlog-process/run-worker.sh` (executable, with input validation)
+- Worker Template: `.agents/skills/backlog-process/worker.md`
+- Validation scripts now live in `tests/`.
+- Domain Model: `GLOSSARY.md` created
 - Git/GH setup: User configured, gh CLI authenticated
 
-✅ **Documentation created:** `docs/backlog-workflow.md` (11.5KB)
-- Complete workflow architecture documentation
-- Usage guide with examples
-- Task definition format specification
-- Validation requirements per AGENTS.md
-- Error handling and recovery procedures
-- Best practices for users/coordinators/workers
+✅ **Documentation created:**
+- `docs/backlog-workflow.md` (17KB) — Complete workflow architecture documentation
+  - Two-phase process description (refinement → processing)
+  - Usage guide with examples
+  - Task definition format specification
+  - Validation requirements per AGENTS.md
+  - Error handling and recovery procedures
+  - Best practices for users/refinement/process/workers
+- `GLOSSARY.md` (5KB) — Domain terminology definitions
 
 **Acceptance Criteria Results:**
-- ✅ "Easy to start workflow with developer out of the loop" - Documented `/skill:backlog` invocation with auto-fetch, session management, task evaluation
-- ✅ "Once workflow is complete, a series of PRs available to review" - Documented PR creation flow with branch naming, title format, body content, and @codex review comment
+- ✅ "Easy to start workflow with developer out of the loop" - Documented `/skill:backlog-refinement` and `/skill:backlog-process` invocations with two-phase workflow
+- ✅ "Once workflow is complete, a series of PRs available to review" - Documented backlog PR (refinement) + task PRs (processing) flow with branch naming, title format, body content, and @codex review comment
 
 **Validation:**
 - All infrastructure components verified present and executable
-- Documentation provides complete usage examples
+- Documentation provides complete usage examples for both skills
 - TODO.md structure confirmed compatible with workflow
+- Domain model established in GLOSSARY.md
 
 ---
 
@@ -115,9 +107,9 @@ The current repository holds a few verification scripts hidden behind agent skil
 **User decision**: Manually executable tests only, no pre-commit hooks or GitHub Actions integration yet.
 
 **Existing infrastructure**:
-- `.agents/skills/terraform-validation` - tofu validate, tfsec, checkov
-- `.agents/skills/ansible-validation` - ansible-playbook --syntax-check, ansible-lint
-- `.agents/skills/kubernetes-manifest-validation` - YAML validation, SOPS verification
+- `tests/validate-terraform.sh` - tofu validate, tfsec, checkov
+- `tests/validate-ansible.sh` - ansible-playbook --syntax-check, ansible-lint
+- `tests/validate-kubernetes.sh` - YAML validation, SOPS verification
 
 **Implementation plan**: Create executable test scripts that wrap existing validation tools with clear output and exit codes for CI consumption.
 
@@ -202,12 +194,22 @@ Previous implementation in this repo was OneDev. Analyze and present options for
 
 ### INFRA-002a — Prometheus deployment
 
-- Status: READY
-- Depends on: None
+- Status: NEEDS_REVIEW
+- Depends on: INFRA-004
+- Review reason: Prometheus now requires dynamically provisioned
+  TrueNAS iSCSI storage. The previous readiness assessment did not
+  account for this dependency, the existing local-path configuration
+  or PVC replacement requirements.
 
 #### Description
 
 Deploy Prometheus for metrics collection across Kubernetes cluster, Talos nodes, Proxmox host, and applications.
+
+Use the existing Prometheus manifests as the starting point and
+configure persistent metrics storage through the `truenas-iscsi`
+StorageClass provided by INFRA-004.
+
+Existing Prometheus metrics history should not be migrated. Preserve existing storage capacity and retention settings.
 
 #### Acceptance criteria
 
@@ -216,6 +218,8 @@ Deploy Prometheus for metrics collection across Kubernetes cluster, Talos nodes,
 - Proxmox node exporter configured
 - Application metrics scraping configured
 - Data retention appropriate for homelab
+- Prometheus requests a 10Gi ReadWriteOnce persistent volume using
+  the `truenas-iscsi` StorageClass.
 
 ---
 
@@ -420,3 +424,94 @@ Multiple elements of the homelab (Harbor, TrueNAS, Home Assistant, etc.) are onl
 - Harbor: project creation, quota management, robot accounts
 - TrueNAS: dataset creation, NFS/SMB share configuration
 - Home Assistant: add-on alternatives, API token setup
+
+---
+
+### INFRA-004 — TrueNAS iSCSI storage provisioning
+
+- Status: NEW
+- Depends on: None
+
+#### Description
+
+Enable the TalosCluster to consume dynamically provisioned iSCSI
+block storage from TrueNAS through Kubernetes PersistentVolumeClaims.
+
+Provide a dedicated, non-default `truenas-iscsi` StorageClass for
+persistent application data, initially intended for Prometheus and
+future applications such as Immich.
+
+Select a maintained CSI driver compatible with the installed TrueNAS
+and Talos versions and the requirements below.
+
+Manage Kubernetes-side resources through FluxCD, following the existing
+infrastructure/controllers and infrastructure/config structure.
+
+Document TrueNAS and Talos prerequisites for manual implementation.
+Do not depend on declarative Talos configuration (INFRA-003) or API
+configuration automation (MISC-001).
+
+Preserve existing local-storage, local-path and SMB storage options.
+
+Automated TrueNAS configuration, application deployments, snapshots,
+backups, replication, multipath, storage-level high availability and
+simultaneous multi-node writes are outside the scope of this task.
+
+#### Acceptance criteria
+
+- A compatible, maintained CSI driver is selected and the selection
+  rationale is documented.
+- CSI driver and associated Kubernetes configuration are managed
+  through FluxCD.
+- A non-default StorageClass named `truenas-iscsi` supports dynamic
+  volume provisioning.
+- Existing storage classes, default StorageClass behaviour and
+  existing application storage configurations remain unchanged.
+- Storage supports ReadWriteOnce filesystem volumes that can detach
+  and reattach across eligible Talos nodes without data loss.
+- Volume expansion is supported without recreating the volume.
+- The reclaim policy is Retain.
+- Manual TrueNAS prerequisites are documented, including a dedicated
+  parent dataset, iSCSI service configuration, network access,
+  authentication and provisioning permissions.
+- Manual Talos prerequisites are documented, including required system
+  extensions, node configuration and verification steps.
+- iSCSI connections use CHAP authentication and storage access is
+  restricted to authorized cluster nodes.
+- TrueNAS provisioning credentials follow least privilege and all
+  Kubernetes-side credentials are encrypted with SOPS.
+- Documentation includes a reusable example PVC and explains how
+  applications request iSCSI storage.
+- Documentation describes recovery and permanent cleanup of retained
+  volumes.
+- A manual smoke-test procedure covers dynamic provisioning, mounting,
+  writing and reading data, pod recreation, expansion, cross-node
+  reattachment when multiple nodes are available, retention after PVC
+  deletion and manual cleanup.
+- Automated static tests verify the storage configuration, FluxCD
+  integration, reclaim policy, volume expansion settings, non-default
+  StorageClass behaviour and secret encryption.
+- Runtime verification is documented separately from automated static
+  validation and does not require live infrastructure access during
+  implementation.
+
+---
+
+### DEV-005 — Dev Talos Cluster for Flux verification
+
+- Status: NEW
+- Depends on: None
+
+#### Description
+
+Provide a disposable Dev Talos Cluster so an operator can verify that the full stack reconciles from a candidate Git branch before merging changes to production. Run the cluster on a Linux x86-64 workstation using `talosctl cluster create` with the Docker provisioner. Use a single node unless a required component needs more. If Docker cannot support a required component, surface that as a blocker rather than switching to VMs or omitting the component.
+
+Use a separate Flux sync path and read-only Git access. Keep production Flux configuration unchanged and do not use production credentials, data, or service endpoints. Use a Docker-hosted SMB share for compatible workloads and disposable Docker-backed local storage where needed, including for PostgreSQL. Reproducing the production `local-path` or iSCSI setup is out of scope.
+
+#### Acceptance criteria
+
+- An operator runbook documents how to create the cluster, select a candidate branch, verify reconciliation, and tear down the cluster and its disposable storage.
+- The dev sync path includes the current infrastructure controllers and configuration, Gateway and HTTPRoutes with dev-only settings, and all four current apps: Podinfo, Harbor, Vaultwarden, and Actual Budget.
+- The verification procedure passes only when Flux reports that the dev source fetched the intended candidate revision, the in-scope Kustomizations applied that revision and are `Ready`, and the in-scope HelmReleases are `Ready`. A stale revision or non-Ready resource does not count as a pass.
+- Automated static checks verify that the dev sync configuration is separate from production and cannot fall back to the production sync target. Production manifests and sync settings remain unchanged.
+- Runtime verification is manual and outside CI. No separate app, ingress, DNS, TLS, database, or storage smoke tests are required.

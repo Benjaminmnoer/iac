@@ -33,8 +33,10 @@ expect_rejection() {
 }
 
 # Keep the fixture independent of the checkout and the developer's Git settings.
-skill_directory=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+test_directory=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+skill_directory=$(cd -P -- "$test_directory/../.agents/skills/backlog-process" && pwd -P)
 launcher="$skill_directory/run-worker.sh"
+[[ -x $launcher ]] || fail 'worker launcher missing or not executable'
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
 while IFS= read -r variable_name; do
@@ -45,8 +47,8 @@ export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
 
 repo_root="$fixture/original checkout"
-task_worktree="$fixture/task worktree"
-coordination_worktree="$fixture/coordination"
+task_worktree="$repo_root.backlog-worktrees/agent/DEV-001"
+coordination_worktree="$repo_root.backlog-worktrees/backlog/test"
 foreign_repo="$fixture/foreign checkout"
 foreign_worktree="$fixture/foreign worktree"
 detached_worktree="$fixture/detached"
@@ -67,8 +69,13 @@ git -C "$repo_root" add TODO.md
 git -C "$repo_root" commit --quiet -m 'Track TODO.md'
 base_commit=$(git -C "$repo_root" rev-parse HEAD)
 git -C "$repo_root" worktree add --quiet -b backlog/test "$coordination_worktree" "$base_commit"
-printf 'Evaluated backlog\n' > "$coordination_worktree/TODO.md"
-git -C "$coordination_worktree" commit --quiet -am 'Checkpoint evaluation'
+printf 'Processing checkpoint\n' > "$coordination_worktree/TODO.md"
+git -C "$coordination_worktree" add -- TODO.md
+git -C "$coordination_worktree" commit --quiet -m 'Checkpoint processing' -- TODO.md
+checkpoint=$(git -C "$coordination_worktree" rev-parse HEAD)
+[[ $(git -C "$repo_root" rev-parse refs/heads/backlog/test) == "$checkpoint" ]] || fail 'checkpoint is not on the backlog branch'
+[[ $(git -C "$repo_root" rev-parse HEAD) == "$base_commit" ]] || fail 'checkpoint moved the original branch'
+[[ -z $(git -C "$repo_root" status --porcelain) ]] || fail 'checkpoint modified the original checkout'
 git -C "$repo_root" worktree add --quiet -b "agent/$task_id" "$task_worktree" "$base_commit"
 
 actual_base=$(git -C "$task_worktree" rev-parse HEAD)
@@ -94,8 +101,15 @@ cat > "$mock_bin/pi" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Mark every invocation, even if an assertion fails before a report is printed.
-: > "$MOCK_MARKER"
+# The coordinator's preflight may only list models, never send a prompt.
+if [[ ${1:-} == --offline ]]; then
+    [[ $* == '--offline --no-extensions --no-mcp --no-approve --no-skills --no-prompt-templates --list-models qwen3.8:27b-q4_K_M' ]] || exit 2
+    printf '%s\n' "$MOCK_MODELS"
+    exit "${MOCK_LIST_EXIT:-0}"
+fi
+
+# Mark every worker invocation, even if an assertion fails before a report is printed.
+printf 'launch\n' >> "$MOCK_MARKER"
 expected_args=(
     --print
     --no-session
@@ -105,8 +119,8 @@ expected_args=(
     --no-skills
     --no-prompt-templates
     --tools read,bash,edit,write
-    --model "ollama/qwen3.5:27b-q4_K_M"
     --append-system-prompt "$EXPECTED_PROMPT"
+    --model "ollama/qwen3.8:27b-q4_K_M"
 )
 if [[ $# != "${#expected_args[@]}" ]]; then
     printf 'Mock Pi received an unexpected number of arguments\n' >&2
@@ -132,10 +146,26 @@ if [[ $(cat) != "$ASSIGNMENT" ]]; then
     printf 'Mock Pi did not receive the assignment on stdin\n' >&2
     exit 1
 fi
-printf 'worker report\n'
+printf '%s\n' "${MOCK_REPORT:-worker report}"
 exit "${MOCK_EXIT:-0}"
 MOCK
 chmod +x "$mock_bin/pi"
+
+# Pi's search is fuzzy and its context column is rounded. Only the exact local
+# model counts, and even a plausible result from a failed lookup is unsafe.
+model_row='ollama qwen3.8:27b-q4_K_M 65.5K 16.4K no no'
+distractors=$'other qwen3.8:27b-q4_K_M 65.5K 16.4K no no\nollama qwen3.8:27b-q4_K_M-extra 65.5K 16.4K no no'
+export MOCK_MODELS="$distractors"$'\n'"$model_row"
+bash "$launcher" --check-model >/dev/null || fail 'valid Pi model listing rejected'
+for invalid in "$distractors" "${model_row/65.5K/128K}" "$model_row"$'\n'"$model_row"; do
+    if MOCK_MODELS="$invalid" bash "$launcher" --check-model >/dev/null 2>&1; then
+        fail 'unsafe Pi model listing accepted'
+    fi
+done
+if MOCK_LIST_EXIT=17 bash "$launcher" --check-model >/dev/null 2>&1; then
+    fail 'failed Pi lookup accepted'
+fi
+[[ ! -e $MOCK_MARKER ]] || fail 'preflight launched a worker'
 
 # A successful run forwards the worker's report.
 report=$(launch_worker "$task_worktree" "$task_id") || fail 'worker launch failed'
@@ -153,11 +183,21 @@ worktree_count=$(grep -Fxc "branch refs/heads/agent/$task_id" <<< "$registered_w
     fail 'resumed task worktree is no longer registered'
 [[ $worktree_count == 1 ]] || fail 'resuming created a duplicate worktree'
 
+# A blocker is data for the coordinator, not permission to switch models or retry.
+rm -f -- "$MOCK_MARKER"
+ASSIGNMENT+=$'\n**Constraints**: Local only\n**Correction**: Preserve earlier edits'
+blocked=$'**Status**: blocked\n**Reason**: context\n**Next action**: Reassess the reference set'
+report=$(MOCK_REPORT="$blocked" launch_worker "$task_worktree" "$task_id") || fail 'blocked worker launch failed'
+[[ $report == "$blocked" && $(<"$MOCK_MARKER") == launch ]] || fail 'blocker lost or worker relaunched'
+[[ -f "$task_worktree/unsaved" ]] || fail 'blocked worker lost unfinished work'
+
 # A failed Pi process must return the same exit status to the coordinator.
 worker_status=0
 MOCK_EXIT=17 launch_worker "$task_worktree" "$task_id" >/dev/null || worker_status=$?
 [[ $worker_status == 17 ]] || fail "expected worker exit status 17, got $worker_status"
 
+expect_rejection 'outside REPO_ROOT' "$repo_root" "$task_id"
+expect_rejection "expected branch agent/$task_id" "$coordination_worktree" "$task_id"
 expect_rejection 'invalid task ID' "$task_worktree" ../../main
 expect_rejection 'invalid task ID' "$task_worktree" TASK-XXX
 expect_rejection 'belongs to another repository' "$foreign_worktree" "$task_id"

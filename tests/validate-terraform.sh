@@ -1,13 +1,12 @@
 #!/bin/bash
 # Terraform/OpenTofu Validation Script
-# Usage: validate.sh [path-to-terraform-dir]
+# Usage: tests/validate-terraform.sh [path-to-terraform-dir]
 # Default: terraform/azeroth
 
 set -e
 
 TERRAFORM_DIR="${1:-terraform/azeroth}"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(dirname "$SCRIPT_DIR")/../../.."
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 echo "========================================="
 echo "Terraform/OpenTofu Validation"
@@ -21,6 +20,8 @@ if [ ! -d "$PROJECT_ROOT/$TERRAFORM_DIR" ]; then
 fi
 
 cd "$PROJECT_ROOT/$TERRAFORM_DIR"
+
+EXIT_CODE=0
 
 # Step 1: Validate OpenTofu/Terraform syntax
 echo ""

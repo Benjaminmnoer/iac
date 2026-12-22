@@ -2,30 +2,27 @@
 
 ## Scope
 
-Infrastructure-as-code for a homelab: OpenTofu provisioning, Ansible configuration, Talos on bare metal, FluxCD based GitOps. **Verification and code changes for production only.** No apply, deploy, or destroy operations.
+Infrastructure-as-code for a homelab: OpenTofu provisioning, Ansible configuration, Talos on bare metal, FluxCD-based GitOps.
 
----
+**Security**: See `SECURITY.md` for security policy and personal baseline standards.
 
-## Rules
+## Operational boundaries
 
-1. **Never execute infrastructure changes** — `tofu apply/destroy`, `ansible-playbook`, `kubectl apply`, cluster commands. Sandbox lacks credentials by design.
-2. **Verify before proposing changes**:
-   - OpenTofu: `tofu init && validate`
-   - Ansible: `ansible-playbook --syntax-check`, `ansible-lint -c <config>`
-   - Kubernetes manifests: `kubectl apply --dry-run=client` (if kubectl available)
-3. **Respect the GitOps boundary** — cluster state lives in Git; Flux handles deployment. Don't assume local validation == cluster reality.
-4. **SOPS secrets are opaque here** — verify encryption markers (`ENC[AES256_GCM`, `^sops:`), never attempt decryption.
-5. **Keep changes atomic and scoped** — one concern per commit, match existing patterns.
-6. **Ask questions** - Always make sure there is no ambiguity or room for misunderstanding. Any decision made should be clear to the prompter and preferably documented under docs/ in a fitting file. If no fitting file exists, create it. 
+- Code changes and static validation only. Never apply, deploy or destroy infrastructure, run Ansible playbooks against hosts or operate on a live cluster.
+- Git is the source of truth; FluxCD handles cluster deployment. Local validation does not establish runtime state.
+- Never decrypt existing SOPS secrets. Check encryption markers (`sops:` and `ENC[AES256_GCM`) without reading or printing secret values.
+- Never expose credentials in prompts, generated reports, logs, commits or PRs. Redact sensitive command output.
 
 ---
 ## Development guidelines
 
-- Follow existing architectural patterns.
-- Prefer existing dependencies and abstractions.
-- Avoid unrelated refactoring.
-- Maintain backward compatibility unless explicitly required otherwise.
-- Add automated tests for changed behaviour.
+- **Explore first** - Understand the codebase and architecture before suggesting edits.
+- **Plan before implementation** - For complex tasks, approve plan before starting.
+- **Follow existing patterns** - Keep each commit scoped to one concern. Avoid unrelated refactoring.
+- **Prefer existing dependencies** - Always ask user for confirmation if new dependencies are added.
+- **Maintain backward compatibility** - Where feasible, allow zero-downtime transitions; at minimum assume data is important unless otherwise instructed.
+- **Ask questions vs infer**: Request user decisions for product requirements; infer technical implementation details when reasonable.
+- **Test Driven Development** - Add automated tests for changed behaviour.
 
 ---
 ## Patterns
@@ -34,13 +31,14 @@ Infrastructure-as-code for a homelab: OpenTofu provisioning, Ansible configurati
 - Infrastructure components are split into two folders: controllers & config
    - controllers is meant to be the base deployment of the infrastructure components
    - config is adding the configuration that makes the component useful for the rest of the cluster
-- Apps are usually selfcontained in a signle folder: `apps/<app>/`
-   - Common ressources: HelmRelease and HTTPRoute attached to single cluster gatewy
+- Apps are usually self-contained in a single folder: `apps/<app>/`
+   - Common resources: HelmRelease and HTTPRoute attached to the cluster gateway
 - Flux syncs via Kustomizations in `cluster/` — check dependencies and `dependsOn` order
 
 ### Encrypting Secrets
 - Use SOPS with GPG; config is in `cluster/.sops.yaml` and public key in `cluster/.sops.pub.asc`
 - Secrets must live under `apps/` or `infrastructure/` to be picked up by Flux decryption scope
+- Files can be encrypted with `sops --encrypt --in-place`, from the "cluster/" folder.
 
 ### OpenTofu Changes
 - Only for proxmox host: `terraform/azeroth/`
@@ -54,23 +52,28 @@ State documentation belongs in `README.md`, `docs/`, or inline comments. This fi
 
 
 ## Methodology
-After changes being made, the following verifications must be executed. If any are unsuccesful, reexamine code base, if in interactive mode ask necessary follow-up questions.
-1. Validate tofu code 
-2. Validate ansible playbooks structure and configuration
-3. Validate Kubernetes manifests for security and GitOps patterns
+
+After changes are made, the following verifications must be executed. If any are unsuccessful, reexamine the codebase; if in interactive mode, ask necessary follow-up questions:
+
+1. **Validate OpenTofu**: Syntax, security scanning, and compliance checks
+2. **Validate Ansible**: Playbook syntax and linting with production profile
+3. **Validate Kubernetes manifests**: YAML validation, SOPS encryption verification, GitOps patterns
+
+Run the scripts directly from the repository root:
+
+```bash
+./tests/validate-terraform.sh
+./tests/validate-ansible.sh
+./tests/validate-kubernetes.sh apps
+./tests/validate-kubernetes.sh infrastructure
+./tests/validate-kubernetes.sh cluster
+```
+
+For agent workflow changes, also run `./tests/backlog-skills.test.sh` and `./tests/run-worker.test.sh`.
+
+Report skipped or unavailable checks separately, even if a script exits successfully.
 
 ---
-
-## Verification Skills
-
-Automated validation skills are available in `.agents/skills/`:
-
-- **terraform-validation** — OpenTofu syntax, tfsec security scanning, checkov compliance
-- **ansible-validation** — Playbook syntax checking, ansible-lint with production profile
-- **kubernetes-manifest-validation** — YAML validation, SOPS encryption verification, HelmRelease patterns, HTTPRoute checks
-
-Use `/skill:<name>` commands to invoke specific validations.
---- 
 ## Git conventions
 
 - Default branch: master
@@ -80,9 +83,24 @@ Use `/skill:<name>` commands to invoke specific validations.
 - Never push directly to master.
 - Never force-push.
 ---
+## Domain Model
+
+Use the canonical terms in `GLOSSARY.md`. Follow `docs/backlog-workflow.md` for backlog operations.
+
+---
 ## Code review guidelines
 
 - Identify regressions and compatibility issues.
 - Identify security concerns.
 - Identify insufficient test coverage.
 - Identify unnecessary complexity.
+
+## Tone and Voice
+- Be direct, calm, and concise; skip filler and hype.
+- Use active voice and plain language; explain jargon only when needed.
+- Prefer short bullets and concrete file/command references over long prose.
+- Avoid: "Great question!", unnecessary apologies, exclamation marks in docs.
+
+### Examples
+- Good: "Updated `src/auth.ts` to reject expired tokens; tests pass."
+- Avoid: "Awesome catch!! I went ahead and fixed that tricky bug for you!"
