@@ -194,12 +194,22 @@ Previous implementation in this repo was OneDev. Analyze and present options for
 
 ### INFRA-002a — Prometheus deployment
 
-- Status: READY
-- Depends on: None
+- Status: NEEDS_REVIEW
+- Depends on: INFRA-004
+- Review reason: Prometheus now requires dynamically provisioned
+  TrueNAS iSCSI storage. The previous readiness assessment did not
+  account for this dependency, the existing local-path configuration
+  or PVC replacement requirements.
 
 #### Description
 
 Deploy Prometheus for metrics collection across Kubernetes cluster, Talos nodes, Proxmox host, and applications.
+
+Use the existing Prometheus manifests as the starting point and
+configure persistent metrics storage through the `truenas-iscsi`
+StorageClass provided by INFRA-004.
+
+Existing Prometheus metrics history should not be migrated. Preserve existing storage capacity and retention settings.
 
 #### Acceptance criteria
 
@@ -208,6 +218,8 @@ Deploy Prometheus for metrics collection across Kubernetes cluster, Talos nodes,
 - Proxmox node exporter configured
 - Application metrics scraping configured
 - Data retention appropriate for homelab
+- Prometheus requests a 10Gi ReadWriteOnce persistent volume using
+  the `truenas-iscsi` StorageClass.
 
 ---
 
@@ -412,3 +424,73 @@ Multiple elements of the homelab (Harbor, TrueNAS, Home Assistant, etc.) are onl
 - Harbor: project creation, quota management, robot accounts
 - TrueNAS: dataset creation, NFS/SMB share configuration
 - Home Assistant: add-on alternatives, API token setup
+
+---
+
+### INFRA-004 — TrueNAS iSCSI storage provisioning
+
+- Status: NEW
+- Depends on: None
+
+#### Description
+
+Enable the TalosCluster to consume dynamically provisioned iSCSI
+block storage from TrueNAS through Kubernetes PersistentVolumeClaims.
+
+Provide a dedicated, non-default `truenas-iscsi` StorageClass for
+persistent application data, initially intended for Prometheus and
+future applications such as Immich.
+
+Select a maintained CSI driver compatible with the installed TrueNAS
+and Talos versions and the requirements below.
+
+Manage Kubernetes-side resources through FluxCD, following the existing
+infrastructure/controllers and infrastructure/config structure.
+
+Document TrueNAS and Talos prerequisites for manual implementation.
+Do not depend on declarative Talos configuration (INFRA-003) or API
+configuration automation (MISC-001).
+
+Preserve existing local-storage, local-path and SMB storage options.
+
+Automated TrueNAS configuration, application deployments, snapshots,
+backups, replication, multipath, storage-level high availability and
+simultaneous multi-node writes are outside the scope of this task.
+
+#### Acceptance criteria
+
+- A compatible, maintained CSI driver is selected and the selection
+  rationale is documented.
+- CSI driver and associated Kubernetes configuration are managed
+  through FluxCD.
+- A non-default StorageClass named `truenas-iscsi` supports dynamic
+  volume provisioning.
+- Existing storage classes, default StorageClass behaviour and
+  existing application storage configurations remain unchanged.
+- Storage supports ReadWriteOnce filesystem volumes that can detach
+  and reattach across eligible Talos nodes without data loss.
+- Volume expansion is supported without recreating the volume.
+- The reclaim policy is Retain.
+- Manual TrueNAS prerequisites are documented, including a dedicated
+  parent dataset, iSCSI service configuration, network access,
+  authentication and provisioning permissions.
+- Manual Talos prerequisites are documented, including required system
+  extensions, node configuration and verification steps.
+- iSCSI connections use CHAP authentication and storage access is
+  restricted to authorized cluster nodes.
+- TrueNAS provisioning credentials follow least privilege and all
+  Kubernetes-side credentials are encrypted with SOPS.
+- Documentation includes a reusable example PVC and explains how
+  applications request iSCSI storage.
+- Documentation describes recovery and permanent cleanup of retained
+  volumes.
+- A manual smoke-test procedure covers dynamic provisioning, mounting,
+  writing and reading data, pod recreation, expansion, cross-node
+  reattachment when multiple nodes are available, retention after PVC
+  deletion and manual cleanup.
+- Automated static tests verify the storage configuration, FluxCD
+  integration, reclaim policy, volume expansion settings, non-default
+  StorageClass behaviour and secret encryption.
+- Runtime verification is documented separately from automated static
+  validation and does not require live infrastructure access during
+  implementation.

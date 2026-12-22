@@ -72,6 +72,9 @@ Kubernetes control plane nodes running Talos OS (`jaina`). Declarative configura
 ### TrueNAS
 Storage system providing block and file services (ZFS datastore, NFS/SMB shares). Used for persistent volumes, backups, and media storage.
 
+**TrueNAS iSCSI storage**:
+Block storage that the **TalosCluster** requests from **TrueNAS** on demand for individual persistent volumes, distinct from shared file storage such as SMB.
+
 ---
 
 ## Security
