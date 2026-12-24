@@ -35,7 +35,7 @@ spec:
       cpu: 2
   storage:
     size: 100Gi
-    storageClass: local-storage
+    storageClass: local-path
     resizeInUseVolumes: False
   managed:
     roles:
