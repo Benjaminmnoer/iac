@@ -7,4 +7,4 @@ resources:
   - local-path-provisioner/
   - postgres/
   - prometheus/
-  - grafana/
+  #- grafana/
