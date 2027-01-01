@@ -28,6 +28,10 @@ spec:
     kind: GitRepository
     name: flux-system
   path: ./infrastructure/controllers/
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-gpg
   prune: true
   wait: true
 ---

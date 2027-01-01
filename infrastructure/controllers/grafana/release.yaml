@@ -8,10 +8,10 @@ spec:
   chart:
     spec:
       chart: grafana
-      version: 8.0.5
+      version: 15.7.1
       sourceRef:
         kind: HelmRepository
-        name: grafana
+        name: grafana-community
   interval: 50m
   install:
     remediation:
@@ -20,9 +20,6 @@ spec:
     remediation:
       retries: 3
   values:
-    # Disable default admin password (will be set via secret if needed)
-    admins: []
-    
     # Resource limits for single-node cluster
     resources:
       requests:
@@ -43,17 +40,15 @@ spec:
       type: ClusterIP
       port: 3000
     
-    # Admin password secret (should be created separately or use default)
-    adminPassword: "admin-changeme-secure"
-    
-    # Disable creation of additional users
+    admin:
+      existingSecret: grafana-admin-secret
+
     sidecar:
       dashboards:
         enabled: true
         searchNamespace: All
         label: grafana_dashboard
         folderAnnotation: grafana_folder
-        envValueRegex: ^(.+)$
       datasources:
         enabled: true
         searchNamespace: All
@@ -80,7 +75,7 @@ spec:
           - name: Prometheus
             type: prometheus
             access: proxy
-            url: http://prometheus-k8s.prometheus.svc.cluster.local:9090
+            url: http://prometheus-kube-prometheus-prometheus.prometheus.svc.cluster.local:9090
             isDefault: true
             editable: false
           - name: Loki
@@ -90,26 +85,13 @@ spec:
             editable: false
             # Will be available after INFRA-002c
     
-    # Image configuration
-    image:
-      registry: docker.io
-      repository: grafana/grafana
-      tag: "11.2.0"
-      pullPolicy: IfNotPresent
-    
-    # Extra environment variables
     env:
       GF_SECURITY_ALLOW_EMBEDDING: "true"
-      GF_SERVER_ROOT_URL: "__DOMAIN__"
       GF_USERS_ALLOW_SIGN_UP: "false"
-    
-    # Disable login anonymous access
-    anonAuth:
-      enabled: false
 
-    admin:
-      ## Name of the secret. Can be templated.
-      existingSecret: grafana-admin-secret
+    grafana.ini:
+      auth.anonymous:
+        enabled: false
     
     # Plugins (optional, can add more as needed)
     plugins: []
